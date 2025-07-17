@@ -1,0 +1,8 @@
+语音翻译服务启动在端口 8081
+支持的功能: ASR语音识别、文本翻译、TTS语音合成
+翻译请求: {"input":{"messages":[{"content":"You are a helpful assistant.","role":"system"},{"content":"请将以下内容翻译成英文：你好世界","role":"user"}]},"model":"qwen-max","parameters":{"result_format":"message"}}
+翻译响应: {"output":{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"Hello World"}}]},"usage":{"total_tokens":31,"output_tokens":2,"input_tokens":29,"prompt_tokens_details":{"cached_tokens":0}},"request_id":"152cbf8b-7533-909f-8900-85b648977b49"}
+TTS请求: {"input":{"messages":[{"content":[{"text":"You are a helpful TTS assistant. Please convert the text to speech."}],"role":"system"},{"content":[{"text":"Hello World"}],"role":"user"}]},"model":"qwen-tts"}
+TTS响应: {"request_id":"a1ff9756-87bf-9b1b-8193-54ac3990d001","code":"InvalidParameter","message":"<400> InternalError.Algo.InvalidParameter: Field required: input.text"}
+ASR请求: {"input":{"messages":[{"content":[{"text":"You are a helpful assistant. Please transcribe the audio content accurately."}],"role":"system"},{"content":[{"audio":"https://dashscope.oss-cn-beijing.aliyuncs.com/audios/welcome.mp3"},{"text":"请将这段音频转录成文字，只返回转录的文字内容，不要添加其他说明。"}],"role":"user"}]},"model":"qwen-audio-asr"}
+ASR响应: {"code":"Throttling.AllocationQuota","message":"Free allocated quota exceeded.","request_id":"ca4a9b41-32a5-98c0-9c1f-82ad210fe28d"}
