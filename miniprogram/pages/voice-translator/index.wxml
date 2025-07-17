@@ -1,0 +1,145 @@
+<!--pages/voice-translator/index.wxml-->
+<view class="container">
+  <!-- 标题 -->
+  <view class="header">
+    <text class="title">语音翻译助手</text>
+    <text class="subtitle">支持中文语音识别，翻译成多种语言</text>
+  </view>
+
+  <!-- ASR模式切换 -->
+  <view class="asr-switch">
+    <text class="switch-label">语音识别方式：</text>
+    <view class="switch-button" bindtap="switchASRMode">
+      <text class="{{useWechatASR ? 'active' : ''}}">微信识别(免费)</text>
+      <text class="{{!useWechatASR ? 'active' : ''}}">阿里云识别</text>
+    </view>
+  </view>
+
+  <!-- 语言选择 -->
+  <view class="language-selector">
+    <text class="section-title">目标语言</text>
+    <view class="language-list">
+      <view 
+        wx:for="{{languages}}" 
+        wx:key="code"
+        class="language-item {{targetLanguage === item.code ? 'active' : ''}}"
+        bindtap="switchLanguage"
+        data-language="{{item.code}}"
+      >
+        <text class="flag">{{item.flag}}</text>
+        <text class="name">{{item.name}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 录音按钮 -->
+  <view class="record-section">
+    <button class="record-button {{recording || isRecording ? 'recording' : ''}}" 
+            bindtap="toggleRecording">
+      <text class="icon">{{recording || isRecording ? '⏹' : '🎤'}}</text>
+      <text class="button-text">{{recording || isRecording ? '停止录音' : '开始录音'}}</text>
+    </button>
+    <text class="hint">{{recording || isRecording ? '正在录音...' : '点击开始录音'}}</text>
+  </view>
+
+  <!-- 文本输入测试区域 -->
+  <view class="text-input-section">
+    <input 
+      class="text-input" 
+      placeholder="输入要翻译的文本" 
+      value="{{inputText}}"
+      bindinput="onTextInput"
+    />
+    <button class="translate-btn" bindtap="translateText">翻译文本</button>
+  </view>
+
+  <!-- 结果展示 -->
+  <view class="result-section" wx:if="{{originalText || translatedText}}">
+    <view class="result-card">
+      <view class="result-header">
+        <text class="result-label">识别结果</text>
+        <text class="result-lang">中文</text>
+      </view>
+      <text class="result-text">{{originalText || currentText}}</text>
+    </view>
+
+    <view class="arrow-down">↓</view>
+
+    <view class="result-card translated">
+      <view class="result-header">
+        <text class="result-label">翻译结果</text>
+        <text class="result-lang">{{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : 2].label}}</text>
+      </view>
+      <text class="result-text">{{translatedText}}</text>
+      <button class="play-button" bindtap="playTranslation" wx:if="{{translatedText}}">
+        <text class="play-icon">🔊</text>
+        <text>播放语音</text>
+      </button>
+    </view>
+  </view>
+
+  <!-- 历史记录 -->
+  <view class="history-section" wx:if="{{translationHistory.length > 0}}">
+    <view class="section-header">
+      <text class="section-title">翻译历史</text>
+      <text class="clear-btn" bindtap="clearHistory">清空</text>
+    </view>
+    
+    <view class="history-list">
+      <view 
+        wx:for="{{translationHistory}}" 
+        wx:key="timestamp"
+        class="history-item"
+      >
+        <view class="history-header">
+          <text class="history-time">{{tools.formatTime(item.timestamp)}}</text>
+          <text class="history-lang">{{tools.getLanguageName(item.targetLanguage)}}</text>
+        </view>
+        <view class="history-content">
+          <text class="history-original">{{item.originalText}}</text>
+          <text class="history-translated">{{item.translatedText}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 空状态 -->
+  <view class="empty-state" wx:if="{{!currentText && translationHistory.length === 0}}">
+    <text class="empty-icon">🎤</text>
+    <text class="empty-text">点击录音按钮开始翻译</text>
+    <text class="empty-hint">支持中文语音识别，翻译为英语、日语、韩语</text>
+  </view>
+</view>
+
+<!-- 工具函数 -->
+<wxs module="tools">
+  function formatTime(timestamp) {
+    var date = getDate(timestamp);
+    var now = getDate();
+    var diff = now - date;
+    
+    if (diff < 60000) {
+      return '刚刚';
+    } else if (diff < 3600000) {
+      return Math.floor(diff / 60000) + '分钟前';
+    } else if (diff < 86400000) {
+      return Math.floor(diff / 3600000) + '小时前';
+    } else {
+      return date.getMonth() + 1 + '/' + date.getDate();
+    }
+  }
+  
+  function getLanguageName(code) {
+    var langMap = {
+      'en': '英语',
+      'ja': '日语', 
+      'ko': '韩语'
+    };
+    return langMap[code] || code;
+  }
+  
+  module.exports = {
+    formatTime: formatTime,
+    getLanguageName: getLanguageName
+  };
+</wxs> 

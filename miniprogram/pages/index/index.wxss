@@ -1,0 +1,152 @@
+/*index.wxss*/
+.container {
+  padding: 40rpx 30rpx;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+.title {
+  font-size: 48rpx;
+  font-weight: bold;
+  color: white;
+  text-align: center;
+  margin-bottom: 20rpx;
+}
+
+.subtitle {
+  font-size: 28rpx;
+  color: rgba(255, 255, 255, 0.8);
+  text-align: center;
+  margin-bottom: 60rpx;
+}
+
+/* 功能卡片 */
+.feature-cards {
+  margin-bottom: 60rpx;
+}
+
+.feature-card {
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 20rpx;
+  padding: 40rpx;
+  margin-bottom: 30rpx;
+  box-shadow: 0 10rpx 30rpx rgba(0, 0, 0, 0.1);
+  transition: all 0.3s ease;
+}
+
+.feature-card:active {
+  transform: scale(0.98);
+}
+
+.card-icon {
+  font-size: 60rpx;
+  margin-bottom: 20rpx;
+}
+
+.card-title {
+  font-size: 36rpx;
+  font-weight: bold;
+  color: #333;
+  margin-bottom: 15rpx;
+}
+
+.card-desc {
+  font-size: 28rpx;
+  color: #666;
+  line-height: 1.5;
+  margin-bottom: 25rpx;
+}
+
+.card-features {
+  display: flex;
+  gap: 15rpx;
+  flex-wrap: wrap;
+}
+
+.feature-tag {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  padding: 8rpx 16rpx;
+  border-radius: 20rpx;
+  font-size: 22rpx;
+  font-weight: 500;
+}
+
+/* 技术栈 */
+.tech-stack {
+  margin-bottom: 60rpx;
+}
+
+.section-title {
+  font-size: 32rpx;
+  font-weight: bold;
+  color: white;
+  margin-bottom: 30rpx;
+  text-align: center;
+}
+
+.tech-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20rpx;
+}
+
+.tech-item {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 15rpx;
+  padding: 30rpx;
+  text-align: center;
+  backdrop-filter: blur(10rpx);
+}
+
+.tech-icon {
+  display: block;
+  font-size: 40rpx;
+  margin-bottom: 15rpx;
+}
+
+.tech-name {
+  font-size: 26rpx;
+  color: white;
+  font-weight: 500;
+}
+
+/* 快速开始 */
+.quick-start {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 20rpx;
+  padding: 40rpx;
+  backdrop-filter: blur(10rpx);
+}
+
+.step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 25rpx;
+}
+
+.step-item {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.step-number {
+  width: 50rpx;
+  height: 50rpx;
+  background: white;
+  color: #667eea;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  font-weight: bold;
+}
+
+.step-text {
+  font-size: 28rpx;
+  color: white;
+  font-weight: 500;
+}
