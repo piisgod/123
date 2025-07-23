@@ -1,0 +1,62 @@
+<!--pages/login/index.wxml-->
+<view class="login-container">
+  <!-- 顶部装饰 -->
+  <view class="login-header">
+    <view class="app-title">语音翻译助手</view>
+    <view class="app-subtitle">多语言实时翻译</view>
+  </view>
+
+  <!-- 登录区域 -->
+  <view class="login-content">
+    <!-- 已登录状态 -->
+    <view class="logged-in" wx:if="{{hasUserInfo}}">
+      <image class="user-avatar" src="{{userInfo.avatarUrl}}" mode="aspectFill"></image>
+      <view class="welcome-text">欢迎回来，{{userInfo.nickName}}</view>
+      <view class="loading-text">正在跳转...</view>
+    </view>
+
+    <!-- 未登录状态 -->
+    <view class="login-form" wx:else>
+      <view class="login-icon">🔐</view>
+      <view class="login-title">微信授权登录</view>
+      <view class="login-desc">为了提供更好的服务体验，需要获取您的微信头像和昵称</view>
+      
+      <!-- 登录按钮 -->
+      <view class="login-buttons">
+        <button 
+          wx:if="{{canIUseGetUserProfile}}"
+          class="login-btn primary" 
+          bindtap="getUserProfile"
+        >
+          <text class="btn-icon">👤</text>
+          <text class="btn-text">微信授权登录</text>
+        </button>
+        
+        <button 
+          wx:else
+          class="login-btn primary" 
+          open-type="getUserInfo" 
+          bindgetuserinfo="getUserInfo"
+        >
+          <text class="btn-icon">👤</text>
+          <text class="btn-text">微信授权登录</text>
+        </button>
+        
+        <button class="login-btn secondary" bindtap="skipLogin">
+          <text class="btn-icon">🚀</text>
+          <text class="btn-text">跳过登录</text>
+        </button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 底部说明 -->
+  <view class="login-footer">
+    <view class="privacy-text">
+      登录即表示同意
+      <text class="link">《用户协议》</text>
+      和
+      <text class="link">《隐私政策》</text>
+    </view>
+  </view>
+</view> 

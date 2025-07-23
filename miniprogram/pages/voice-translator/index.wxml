@@ -1,83 +1,144 @@
 <!--pages/voice-translator/index.wxml-->
 <view class="container">
-  <!-- 标题 -->
+  <!-- 页面标题 -->
   <view class="header">
-    <text class="title">语音翻译助手</text>
-    <text class="subtitle">支持中文语音识别，翻译成多种语言</text>
+    <view class="header-top">
+      <text class="title">智能语音翻译助手</text>
+    </view>
+    <text class="subtitle">支持中英日韩四国语言自动识别和翻译</text>
   </view>
 
-  <!-- 语音识别说明 -->
-  <view class="asr-info">
-    <text class="info-text">使用阿里云语音识别技术</text>
+  <!-- 录音控制卡片 -->
+  <view class="recording-card">
+    <view class="card-icon">🎤</view>
+    <view class="card-title">语音录制</view>
+    <view class="recording-controls">
+      <button class="record-button {{isRecording ? 'recording' : ''}}" 
+              bindtap="toggleRecording">
+        <text class="record-icon">{{isRecording ? '⏹' : '🎤'}}</text>
+        <text class="record-text">{{isRecording ? '停止录音' : '开始录音'}}</text>
+      </button>
+      <text class="recording-status">{{isRecording ? '正在录音...' : '点击开始录音'}}</text>
+    </view>
   </view>
 
-  <!-- 语言选择 -->
-  <view class="language-selector">
-    <text class="section-title">目标语言</text>
-    <picker mode="selector" bindchange="onLanguageChange" value="{{selectedLanguage}}" range="{{languages}}" range-key="label">
-      <view class="picker">
-        选择目标语言: {{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : 2].label}}
+  <!-- 文本输入卡片 -->
+  <view class="feature-card">
+    <view class="card-icon">📝</view>
+    <view class="card-title">文本翻译</view>
+    <view class="text-input-area">
+      <input 
+        class="text-input" 
+        placeholder="输入要翻译的文本（支持中英日韩）" 
+        value="{{inputText}}"
+        bindinput="onInputChange"
+      />
+      <button class="translate-btn" bindtap="translateInputText">翻译文本</button>
+    </view>
+  </view>
+
+  <!-- 设置卡片 -->
+  <view class="settings-card">
+    <view class="card-header">
+      <text class="card-icon">⚙️</text>
+      <text class="card-title">翻译设置</text>
+    </view>
+    
+
+    
+    <!-- 语言和模型选择器 -->
+    <view class="settings-row">
+      <!-- 语言选择 -->
+      <view class="setting-item">
+        <text class="setting-label">目标语言</text>
+        <picker mode="selector" bindchange="onLanguageChange" value="{{selectedLanguage}}" range="{{languages}}" range-key="label">
+          <view class="picker-content">
+            <text class="picker-text">{{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : selectedLanguage === 'ko' ? 2 : 3].label}}</text>
+            <text class="picker-arrow">▼</text>
+          </view>
+        </picker>
       </view>
-    </picker>
+
+      <!-- 模型选择 -->
+      <view class="setting-item">
+        <text class="setting-label">翻译模型</text>
+        <picker mode="selector" bindchange="onModelChange" value="{{selectedModel}}" range="{{models}}" range-key="label">
+          <view class="picker-content">
+            <text class="picker-text">{{models[selectedModel].label}}</text>
+            <text class="picker-arrow">▼</text>
+          </view>
+        </picker>
+      </view>
+    </view>
+    
+    <!-- 模型提示 -->
+    <view class="model-hint">{{models[selectedModel].hint}}</view>
   </view>
 
-  <!-- 录音按钮 -->
-  <view class="record-section">
-    <button class="record-button {{isRecording ? 'recording' : ''}}" 
-            bindtap="toggleRecording">
-      <text class="icon">{{isRecording ? '⏹' : '🎤'}}</text>
-      <text class="button-text">{{isRecording ? '停止录音' : '开始录音'}}</text>
-    </button>
-    <text class="hint">{{isRecording ? '正在录音...' : '点击开始录音'}}</text>
-  </view>
-
-  <!-- 文本输入测试区域 -->
-  <view class="text-input-section">
-    <input 
-      class="text-input" 
-      placeholder="输入要翻译的文本" 
-      value="{{inputText}}"
-      bindinput="onInputChange"
-    />
-    <button class="translate-btn" bindtap="translateInputText">翻译文本</button>
-  </view>
-
-  <!-- 结果展示 -->
-  <view class="result-section" wx:if="{{originalText || translatedText}}">
-    <view class="result-card">
+  <!-- 翻译结果卡片 -->
+  <view class="result-card" wx:if="{{originalText || translatedText}}">
+    <view class="card-icon">📋</view>
+    <view class="card-title">翻译结果</view>
+    
+    <!-- 原文 -->
+    <view class="result-section" wx:if="{{originalText}}">
       <view class="result-header">
         <text class="result-label">识别结果</text>
-        <text class="result-lang">中文</text>
+        <view class="result-langs">
+          <text class="result-lang detected" wx:if="{{detectedLanguage}}">{{detectedLanguage}}</text>
+          <text class="result-lang" wx:if="{{!detectedLanguage}}">自动检测</text>
+        </view>
       </view>
-      <text class="result-text">{{originalText}}</text>
+      <view class="result-content">
+        <text class="result-text">{{originalText}}</text>
+      </view>
     </view>
 
-    <view class="arrow-down">↓</view>
+    <!-- 翻译箭头 -->
+    <view class="translation-arrow" wx:if="{{originalText && translatedText}}">
+      <text class="arrow-icon">↓</text>
+    </view>
 
-    <view class="result-card translated">
+    <!-- 译文 -->
+    <view class="result-section" wx:if="{{translatedText}}">
       <view class="result-header">
         <text class="result-label">翻译结果</text>
-        <text class="result-lang">{{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : 2].label}}</text>
+        <text class="result-lang">{{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : selectedLanguage === 'ko' ? 2 : 3].label}}</text>
       </view>
-      <text class="result-text">{{translatedText}}</text>
-      <button class="play-button" bindtap="playTranslation" wx:if="{{translatedText}}">
-        <text class="play-icon">🔊</text>
-        <text>播放语音</text>
-      </button>
+      <view class="result-content">
+        <text class="result-text">{{translatedText}}</text>
+        <button class="play-button" bindtap="playTranslation" wx:if="{{translatedText}}">
+          <text class="play-icon">🔊</text>
+          <text class="play-text">播放语音</text>
+        </button>
+      </view>
     </view>
-  </view>
 
-  <!-- 操作按钮 -->
-  <view class="action-buttons" wx:if="{{originalText || translatedText}}">
-    <button class="action-btn" bindtap="clearResults">清除结果</button>
-    <button class="action-btn" bindtap="copyText" data-text="{{translatedText}}" wx:if="{{translatedText}}">复制翻译</button>
+    <!-- 操作按钮 -->
+    <view class="action-buttons">
+      <button class="action-btn" bindtap="clearResults">清除结果</button>
+      <button class="action-btn" bindtap="copyText" data-text="{{translatedText}}" wx:if="{{translatedText}}">复制翻译</button>
+    </view>
   </view>
 
   <!-- 空状态 -->
   <view class="empty-state" wx:if="{{!originalText && !translatedText}}">
-    <text class="empty-icon">🎤</text>
-    <text class="empty-text">点击录音按钮开始翻译</text>
-    <text class="empty-hint">支持中文语音识别，翻译为英语、日语、韩语</text>
+    <view class="empty-icon">🎤</view>
+    <view class="empty-title">开始智能翻译</view>
+    <view class="empty-desc">支持中英日韩四国语言自动识别和翻译</view>
+    <view class="empty-features">
+      <text class="feature-tag">自动语言检测</text>
+      <text class="feature-tag">多语言翻译</text>
+      <text class="feature-tag">语音合成</text>
+    </view>
+  </view>
+
+  <!-- 历史按钮 -->
+  <view class="history-section">
+    <button class="history-btn" bindtap="goToHistory">
+      <text class="history-icon">📚</text>
+      <text class="history-text">查看历史记录</text>
+    </button>
   </view>
 </view>
 

@@ -1,5 +1,22 @@
 <!--index.wxml-->
 <view class="container">
+  <!-- 用户信息区域 -->
+  <view class="user-section">
+    <view wx:if="{{isLoggedIn}}" class="user-info" bindtap="logout">
+      <image class="user-avatar" src="{{userInfo.avatarUrl}}" mode="aspectFill"></image>
+      <view class="user-details">
+        <text class="user-name">{{userInfo.nickName}}</text>
+        <text class="user-status">已登录</text>
+      </view>
+      <view class="logout-icon">🚪</view>
+    </view>
+    <view wx:else class="login-prompt" bindtap="goToLogin">
+      <view class="login-icon">👤</view>
+      <text class="login-text">点击登录</text>
+      <view class="arrow-icon">→</view>
+    </view>
+  </view>
+
   <view class="title">云开发 QuickStart</view>
   <view class="subtitle">多语言语音翻译助手</view>
   

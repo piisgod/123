@@ -8,7 +8,7 @@
     "variables": {
       "ALIYUN_API_KEY": "sk-8a82c3df333343b39f28a4a349bde402",
       "ALIYUN_REGION": "cn-hangzhou",
-      "TONGYI_ASR_ENDPOINT": "https://dashscope.aliyuncs.com/api/v1/services/aigc/speech-translation/generation",
+      "TONGYI_ASR_ENDPOINT": "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
       "TONGYI_ASR_MODEL": "qwen-audio-asr",
       "TONGYI_TTS_ENDPOINT": "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
       "TONGYI_TTS_MODEL": "qwen-tts",

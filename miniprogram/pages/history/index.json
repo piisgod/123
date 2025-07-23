@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "翻译历史",
+  "enablePullDownRefresh": true,
+  "backgroundColor": "#f5f7fa",
+  "onReachBottomDistance": 50
+} 
