@@ -80,27 +80,11 @@ type RealtimeASRResult struct {
 }
 
 // 使用实时ASR进行语音识别
-func performRealtimeASR(audioFilePath string) (string, error) {
+func performRealtimeASR(mp3FilePath string) (string, error) {
 	apiKey := os.Getenv("ALIYUN_API_KEY")
 	if apiKey == "" {
 		return "", fmt.Errorf("未配置ALIYUN_API_KEY")
 	}
-
-	// fmt.Printf("开始实时ASR识别: %s\n", audioFilePath)
-
-	// 检查并转换音频格式为WAV
-	if !checkFFmpegAvailable() {
-		return "", fmt.Errorf("FFmpeg未安装，无法进行音频转换")
-	}
-
-	// 转换为WAV格式
-	wavFilePath, err := convertMP3ToWAV(audioFilePath)
-	if err != nil {
-		return "", fmt.Errorf("音频转换失败: %v", err)
-	}
-	defer os.Remove(wavFilePath) // 清理临时WAV文件
-
-	// fmt.Printf("音频已转换为WAV格式: %s\n", wavFilePath)
 
 	// 连接WebSocket服务
 	conn, err := connectWebSocket(apiKey)
@@ -125,7 +109,7 @@ func performRealtimeASR(audioFilePath string) (string, error) {
 	}
 
 	// 发送音频数据
-	if err := sendAudioData(conn, wavFilePath); err != nil {
+	if err := sendAudioData(conn, mp3FilePath); err != nil {
 		return "", fmt.Errorf("发送音频数据失败: %v", err)
 	}
 
@@ -148,7 +132,6 @@ func connectWebSocket(apiKey string) (*websocket.Conn, error) {
 	header.Add("X-DashScope-DataInspection", "enable")
 	header.Add("Authorization", fmt.Sprintf("bearer %s", apiKey))
 
-	// startTime := time.Now()
 	conn, _, err := dialer.Dial(wsURL, header)
 	if err != nil {
 		return nil, fmt.Errorf("WebSocket连接失败: %v", err)
@@ -157,9 +140,6 @@ func connectWebSocket(apiKey string) (*websocket.Conn, error) {
 	// 设置连接参数优化
 	conn.SetReadLimit(512 * 1024)                          // 512KB读取限制
 	conn.SetReadDeadline(time.Now().Add(30 * time.Second)) // 30秒读取超时
-
-	// duration := time.Since(startTime)
-	// fmt.Printf("WebSocket连接成功 (耗时: %v)\n", duration)
 	return conn, nil
 }
 
@@ -173,8 +153,6 @@ func startResultReceiver(conn *websocket.Conn, resultChan chan<- RealtimeASRResu
 				resultChan <- RealtimeASRResult{Error: err}
 				return
 			}
-
-			// fmt.Printf("收到WebSocket消息: %s\n", string(message))
 
 			var event Event
 			err = json.Unmarshal(message, &event)
@@ -215,6 +193,8 @@ func generateRunTaskCmd() (string, string, error) {
 			Parameters: Params{
 				Format:     "wav",
 				SampleRate: 16000,
+				// 启用语言自动检测
+				LanguageHints: []string{"zh", "en", "ja", "ko"},
 			},
 			Input: Input{},
 		},
@@ -223,10 +203,6 @@ func generateRunTaskCmd() (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-
-	// fmt.Printf("=== ASR配置调试 ===\n")
-	// fmt.Printf("TaskID: %s\n", taskID)
-	// fmt.Printf("Run Task Command: %s\n", string(runTaskCmdJSON))
 
 	return string(runTaskCmdJSON), taskID, err
 }
@@ -255,7 +231,6 @@ func sendAudioData(conn *websocket.Conn, audioFilePath string) error {
 	// 处理微信开发者工具的文件路径
 	if strings.HasPrefix(audioFilePath, "http://tmp/") {
 		// 对于微信开发者工具，我们需要通过HTTP请求获取文件内容
-		// fmt.Printf("通过HTTP请求获取微信开发者工具文件: %s\n", audioFilePath)
 
 		// 创建HTTP客户端
 		client := &http.Client{Timeout: 30 * time.Second}
@@ -277,8 +252,6 @@ func sendAudioData(conn *websocket.Conn, audioFilePath string) error {
 			return fmt.Errorf("读取文件内容失败: %v", err)
 		}
 
-		// fmt.Printf("成功获取音频文件，大小: %d bytes\n", len(audioData))
-
 		// 分块发送音频数据（优化版）
 		chunkSize := 4096 // 增大块大小
 		// startTime := time.Now()
@@ -297,7 +270,6 @@ func sendAudioData(conn *websocket.Conn, audioFilePath string) error {
 			time.Sleep(50 * time.Millisecond)
 		}
 		// duration := time.Since(startTime)
-		// fmt.Printf("音频数据发送完成 (耗时: %v, 大小: %d bytes)\n", duration, len(audioData))
 
 		return nil
 	}
@@ -329,7 +301,7 @@ func sendAudioData(conn *websocket.Conn, audioFilePath string) error {
 		time.Sleep(20 * time.Millisecond)
 	}
 	// duration := time.Since(startTime)
-	// fmt.Printf("本地音频文件发送完成 (耗时: %v, 大小: %d bytes)\n", duration, totalSent)
+
 	return nil
 }
 
@@ -361,7 +333,6 @@ func generateFinishTaskCmd(taskID string) (string, error) {
 
 // 处理事件
 func handleEvent(event Event, resultChan chan<- RealtimeASRResult) {
-	// fmt.Printf("收到事件: %s\n", event.Header.Event)
 
 	switch event.Header.Event {
 	case "task-started":
@@ -369,7 +340,7 @@ func handleEvent(event Event, resultChan chan<- RealtimeASRResult) {
 		resultChan <- RealtimeASRResult{Text: "task-started"}
 	case "result-generated":
 		if event.Payload.Output.Sentence.Text != "" {
-			// fmt.Printf("识别结果: %s\n", event.Payload.Output.Sentence.Text)
+
 			resultChan <- RealtimeASRResult{
 				Text:    event.Payload.Output.Sentence.Text,
 				IsFinal: false,
@@ -383,10 +354,10 @@ func handleEvent(event Event, resultChan chan<- RealtimeASRResult) {
 		if event.Header.ErrorMessage != "" {
 			errorMsg = event.Header.ErrorMessage
 		}
-		// fmt.Printf("任务失败: %s\n", errorMsg)
+
 		resultChan <- RealtimeASRResult{Error: fmt.Errorf(errorMsg)}
 	default:
-		// fmt.Printf("预料之外的事件: %s\n", event.Header.Event)
+
 	}
 }
 
@@ -402,16 +373,16 @@ func collectResults(resultChan <-chan RealtimeASRResult) (string, error) {
 				return "", result.Error
 			}
 			if result.Text == "task-finished" {
-				// fmt.Printf("最终识别结果: '%s'\n", finalText)
+
 				return finalText, nil
 			}
 			if result.Text != "task-started" && result.Text != "" {
 				// 只保留最新的识别结果，不累积
 				finalText = result.Text
-				// fmt.Printf("当前识别结果: '%s'\n", finalText)
+
 			}
 		case <-timeout:
-			// fmt.Printf("超时，最终识别结果: '%s'\n", finalText)
+
 			return finalText, fmt.Errorf("收集结果超时")
 		}
 	}

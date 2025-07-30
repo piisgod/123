@@ -20,6 +20,28 @@
       </button>
       <text class="recording-status">{{isRecording ? '正在录音...' : '点击开始录音'}}</text>
     </view>
+    
+    <!-- 连续录音模式状态 -->
+    <view class="continuous-mode-status" wx:if="{{continuousMode}}">
+      <view class="mode-indicator">
+        <text class="mode-icon">🔄</text>
+        <text class="mode-text">连续录音模式</text>
+      </view>
+      <button class="stop-continuous-btn" bindtap="stopContinuousMode">
+        <text class="stop-icon">⏹</text>
+        <text class="stop-text">停止连续模式</text>
+      </button>
+    </view>
+  </view>
+
+  <!-- 自动分段录音提示 -->
+  <view class="auto-segment-tip" wx:if="{{isRecording}}">
+    <view class="card-icon">⏱️</view>
+    <view class="card-title">自动分段录音</view>
+    <view class="tip-content">
+      <text class="tip-text">说完一句话后会自动停止录音</text>
+      <text class="tip-subtext">检测到停顿1秒后自动处理</text>
+    </view>
   </view>
 
   <!-- 文本输入卡片 -->
@@ -53,7 +75,7 @@
         <text class="setting-label">目标语言</text>
         <picker mode="selector" bindchange="onLanguageChange" value="{{selectedLanguage}}" range="{{languages}}" range-key="label">
           <view class="picker-content">
-            <text class="picker-text">{{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : selectedLanguage === 'ko' ? 2 : 3].label}}</text>
+            <text class="picker-text">{{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : selectedLanguage === 'ko' ? 2 : selectedLanguage === 'zh' ? 3 : 0].label}}</text>
             <text class="picker-arrow">▼</text>
           </view>
         </picker>
@@ -103,7 +125,7 @@
     <view class="result-section" wx:if="{{translatedText}}">
       <view class="result-header">
         <text class="result-label">翻译结果</text>
-        <text class="result-lang">{{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : selectedLanguage === 'ko' ? 2 : 3].label}}</text>
+        <text class="result-lang">{{languages[selectedLanguage === 'en' ? 0 : selectedLanguage === 'ja' ? 1 : selectedLanguage === 'ko' ? 2 : selectedLanguage === 'zh' ? 3 : 0].label}}</text>
       </view>
       <view class="result-content">
         <text class="result-text">{{translatedText}}</text>

@@ -260,6 +260,37 @@
   font-weight: 500;
 }
 
+/* 自动分段录音提示 */
+.auto-segment-tip {
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 20rpx;
+  padding: 40rpx;
+  margin-bottom: 30rpx;
+  box-shadow: 0 10rpx 30rpx rgba(0, 0, 0, 0.1);
+  text-align: center;
+  border-left: 8rpx solid #ffa726;
+}
+
+.tip-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 20rpx;
+}
+
+.tip-text {
+  font-size: 28rpx;
+  color: #333;
+  font-weight: 500;
+}
+
+.tip-subtext {
+  font-size: 24rpx;
+  color: #666;
+  opacity: 0.8;
+}
+
 /* 文本输入区域 */
 .text-input-area {
   display: flex;
@@ -531,4 +562,64 @@
 
 .history-section .history-text {
   font-size: 28rpx;
+}
+
+/* 连续录音模式状态 */
+.continuous-mode-status {
+  margin-top: 15px;
+  padding: 10px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.mode-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-icon {
+  font-size: 18px;
+  animation: rotate 2s linear infinite;
+}
+
+@keyframes rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.mode-text {
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.stop-continuous-btn {
+  background: rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.3s ease;
+}
+
+.stop-continuous-btn:active {
+  background: rgba(255, 255, 255, 0.3);
+  transform: scale(0.95);
+}
+
+.stop-icon {
+  font-size: 14px;
+  color: white;
+}
+
+.stop-text {
+  color: white;
+  font-size: 12px;
+  font-weight: 500;
 }

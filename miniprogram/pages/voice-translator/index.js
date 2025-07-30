@@ -7,12 +7,15 @@ const app = getApp()
 const GO_SERVICE_CONFIG = {
   // 本地开发环境
   local: 'http://localhost:8081',
+  // 真机调试环境（需要使用局域网IP）
+  // device: 'http://10.30.13.112:8081',
+  device: 'http://10.30.37.166:8081',
   // 生产环境（需要替换为你的服务器地址）
   production: 'https://api.example.com'
 }
 
 // 当前环境
-const CURRENT_ENV = 'local'  // 本地开发环境
+const CURRENT_ENV = 'device'  // 本地开发环境
 
 Page({
   data: {
@@ -28,7 +31,7 @@ Page({
     ],
     selectedModel: 0, // 默认选择第一个模型
     models: [
-      { value: 'tongyi', label: '通义千问qwen-max', hint: '⚡ 快速响应，翻译质量高（推荐）' },
+      { value: 'tongyi', label: '通义千问qwen-plus', hint: '⚡ 快速响应，翻译质量高（推荐）' },
       { value: 'deepseek-r1', label: 'DeepSeek-R1-0528', hint: '🧠 0528版本，优化推理能力' }
     ],
     inputText: '',
@@ -47,74 +50,272 @@ Page({
       'en': '英语',
       'ja': '日语', 
       'ko': '韩语'
-    }
+    },
+    // 自动分段录音状态
+    autoSegmentMode: true,
+    silenceTimer: null,
+    lastSpeechTime: 0,
+    isProcessing: false,
+    // 新增：连续录音模式
+    continuousMode: false,
+    autoStartNext: false,
+    hasDetectedSound: false,  // 新增：是否检测到声音
+    recordingStartTime: 0  // 新增：录音开始时间
   },
 
   onLoad() {
-    this.initAudio();
-    // 预加载一些常用翻译
-    this.preloadCommonTranslations();
+    // console.log('页面加载')
+    this.initAudio()
+    this.preloadCommonTranslations()
   },
 
   onUnload() {
+    // console.log('页面卸载')
     if (this.data.recorderManager) {
       this.data.recorderManager.stop()
     }
     if (this.data.audioContext) {
       this.data.audioContext.destroy()
     }
+    // 清除定时器
+    if (this.data.silenceTimer) {
+      clearTimeout(this.data.silenceTimer)
+    }
   },
 
   // 初始化音频组件
   initAudio() {
-    const recorderManager = wx.getRecorderManager()
-    const audioContext = wx.createInnerAudioContext()
-
-    recorderManager.onStart(() => {
-      console.log('录音开始')
-      this.setData({ isRecording: true })
+    // 创建录音管理器
+    this.setData({
+      recorderManager: wx.getRecorderManager()
     })
 
-    recorderManager.onStop((res) => {
-      console.log('录音结束', res)
-      this.setData({ isRecording: false })
-      this.processAudio(res.tempFilePath)
+    // 创建音频播放器
+    this.setData({
+      audioContext: wx.createInnerAudioContext()
     })
 
-    recorderManager.onError((err) => {
-      console.error('录音错误', err)
+    // 监听录音开始
+    this.data.recorderManager.onStart(() => {
+      // console.log('录音开始')
+      this.setData({
+        isRecording: true,
+        lastSpeechTime: Date.now(),
+        autoStartNext: false // 重置自动开始标志
+      })
+      wx.showToast({
+        title: '开始录音',
+        icon: 'success'
+      })
+    })
+
+    // 监听录音结束
+    this.data.recorderManager.onStop((res) => {
+      // console.log('录音结束:', res)
+      this.setData({
+        isRecording: false
+      })
+      
+      // 清除静音定时器
+      if (this.data.silenceTimer) {
+        clearTimeout(this.data.silenceTimer)
+        this.setData({ silenceTimer: null })
+      }
+
+      // 只有在检测到声音时才处理录音文件
+      if (this.data.hasDetectedSound) {
+        // console.log('检测到有效录音，开始处理')
+        this.processAudio(res.tempFilePath)
+      } else {
+        // console.log('未检测到声音，跳过处理')
+        wx.showToast({
+          title: '未检测到声音',
+          icon: 'none'
+        })
+        
+        // 连续模式下，如果没有检测到声音，延迟后重新开始录音
+        if (this.data.continuousMode) {
+          setTimeout(() => {
+            if (this.data.continuousMode) {
+              // console.log('连续模式：重新开始录音')
+              this.startRecording()
+            }
+          }, 500)
+        }
+      }
+    })
+
+    // 监听录音错误
+    this.data.recorderManager.onError((err) => {
+      console.error('录音错误:', err)
+      this.setData({
+        isRecording: false,
+        continuousMode: false // 错误时退出连续模式
+      })
       wx.showToast({
         title: '录音失败',
         icon: 'error'
       })
     })
 
-    audioContext.onPlay(() => {
+    // 监听录音帧数据（用于检测静音）
+    this.data.recorderManager.onFrameRecorded((res) => {
+      if (!this.data.isRecording) return
+      
+      const { frameBuffer } = res
+      const volume = this.calculateVolume(frameBuffer)
+      
+      // 检测是否有声音
+      if (volume > -35.0) {
+        // console.log('检测到声音，音量:', volume.toFixed(2), 'dB')
+        
+        // 标记已检测到声音
+        if (!this.data.hasDetectedSound) {
+          this.setData({ hasDetectedSound: true })
+          // console.log('首次检测到声音，录音有效')
+        }
+        
+        this.setData({
+          lastSpeechTime: Date.now()
+        })
+        
+        // 清除之前的静音定时器
+        if (this.data.silenceTimer) {
+          clearTimeout(this.data.silenceTimer)
+          this.setData({ silenceTimer: null })
+        }
+      } else {
+        // console.log('检测到静音，音量:', volume.toFixed(2), 'dB')
+        
+        // 只有在检测到声音后才设置静音定时器
+        if (this.data.hasDetectedSound && !this.data.silenceTimer) {
+          const silenceTimer = setTimeout(() => {
+            // console.log('检测到停顿，自动停止录音')
+            this.stopRecording()
+          }, 1000)
+          
+          this.setData({ silenceTimer })
+        }
+      }
+    })
+
+    // 监听音频播放
+    this.data.audioContext.onPlay(() => {
+      // console.log('开始播放音频')
       this.setData({ isPlaying: true })
     })
 
-    audioContext.onEnded(() => {
+    this.data.audioContext.onEnded(() => {
+      // console.log('音频播放结束')
       this.setData({ isPlaying: false })
+      
+      // 连续模式下，播放完成后自动开始下一句录音
+      if (this.data.continuousMode && !this.data.autoStartNext) {
+        // console.log('连续模式：播放完成，自动开始下一句录音')
+        this.setData({ autoStartNext: true })
+        // 延迟1秒后开始下一句录音，给用户反应时间
+        setTimeout(() => {
+          if (this.data.continuousMode && this.data.autoStartNext) {
+            this.startRecording()
+          }
+        }, 1000)
+      } else {
+        // 非连续模式，显示提示
+        wx.showToast({
+          title: '播放完成，可以继续录音',
+          icon: 'success'
+        })
+      }
     })
 
-    this.setData({ recorderManager, audioContext })
+    this.data.audioContext.onError((err) => {
+      console.error('音频播放错误:', err)
+      this.setData({ isPlaying: false })
+      wx.showToast({
+        title: '播放失败',
+        icon: 'error'
+      })
+    })
+
+    this.data.audioContext.onCanplay(() => {
+      // console.log('音频可以播放')
+    })
+  },
+
+  // 计算音频音量
+  calculateVolume(audioData) {
+    if (!audioData || audioData.byteLength === 0) {
+      return -100.0
+    }
+    
+    const samples = new Int16Array(audioData)
+    let sum = 0
+    
+    for (let i = 0; i < samples.length; i++) {
+      sum += samples[i] * samples[i]
+    }
+    
+    if (samples.length === 0) {
+      return -100.0
+    }
+    
+    const rms = Math.sqrt(sum / samples.length)
+    
+    if (rms === 0) {
+      return -100.0
+    }
+    
+    const db = 20 * Math.log10(rms / 32767.0)
+    return db
   },
 
   // 开始录音
   startRecording() {
-    const options = {
-      duration: 60000,
+    if (this.data.isRecording) {
+      // console.log('已在录音中')
+      return
+    }
+
+    if (this.data.isProcessing) {
+      // console.log('正在处理中，请稍候')
+      wx.showToast({
+        title: '正在处理中，请稍候',
+        icon: 'none'
+      })
+      return
+    }
+
+    // console.log('开始录音')
+    
+    // 重置状态
+    this.setData({
+      originalText: '',
+      translatedText: '',
+      lastSpeechTime: Date.now(),
+      silenceTimer: null,
+      hasDetectedSound: false,  // 新增：是否检测到声音
+      recordingStartTime: Date.now()  // 新增：录音开始时间
+    })
+
+    // 开始录音
+    this.data.recorderManager.start({
+      duration: 30000, // 最大30秒
       sampleRate: 16000,
       numberOfChannels: 1,
-      encodeBitRate: 96000,
-      format: 'mp3',
+      encodeBitRate: 48000,
+      format: 'wav',
       frameSize: 50
-    }
-    this.data.recorderManager.start(options)
+    })
   },
 
   // 停止录音
   stopRecording() {
+    if (!this.data.isRecording) {
+      // console.log('未在录音')
+      return
+    }
+
+    // console.log('停止录音')
     this.data.recorderManager.stop()
   },
 
@@ -123,37 +324,71 @@ Page({
     if (this.data.isRecording) {
       this.stopRecording()
     } else {
-      this.startRecording()
+      // 开始录音时，询问是否开启连续模式
+      if (!this.data.continuousMode) {
+        wx.showModal({
+          title: '选择录音模式',
+          content: '是否开启连续录音模式？开启后会自动识别并播放，无需手动点击。',
+          confirmText: '连续模式',
+          cancelText: '单次模式',
+          success: (res) => {
+            if (res.confirm) {
+              // 用户选择连续模式
+              this.setData({ continuousMode: true })
+              wx.showToast({
+                title: '已开启连续模式',
+                icon: 'success'
+              })
+              this.startRecording()
+            } else {
+              // 用户选择单次模式
+              this.setData({ continuousMode: false })
+              this.startRecording()
+            }
+          }
+        })
+      } else {
+        // 已经在连续模式，直接开始录音
+        this.startRecording()
+      }
     }
+  },
+
+  // 停止连续录音模式
+  stopContinuousMode() {
+    this.setData({
+      continuousMode: false,
+      autoStartNext: false
+    })
+    if (this.data.isRecording) {
+      this.stopRecording()
+    }
+    wx.showToast({
+      title: '已退出连续模式',
+      icon: 'success'
+    })
   },
 
   // 处理录音文件
   processAudio(tempFilePath) {
+    // console.log('处理录音文件:', tempFilePath)
+    
+    this.setData({ isProcessing: true })
+    
     wx.showLoading({
       title: '正在识别...'
     })
 
-    // 方案1: 直接使用录音文件路径（开发者工具测试用）
-    console.log('录音文件路径:', tempFilePath)
-    
-    // 方案2: 上传文件到后端进行ASR（推荐）
-    this.uploadAudioForASR(tempFilePath)
-  },
-
-  // 上传文件到后端进行ASR
-  uploadAudioForASR(filePath) {
-    console.log('开始上传文件到后端进行ASR:', filePath)
-    
     // 上传文件到后端
-    this.uploadFileToBackend(filePath)
+    this.uploadFileToBackend(tempFilePath)
   },
 
   // 上传文件到后端
   uploadFileToBackend(filePath) {
-    console.log('上传文件到后端:', filePath)
+    // console.log('上传文件到后端:', filePath)
     
     wx.uploadFile({
-      url: this.data.goServiceUrl,
+      url: this.data.goServiceUrl,  // 使用配置的端口
       filePath: filePath,
       name: 'audio',
       formData: {
@@ -162,258 +397,269 @@ Page({
         model: this.data.models[this.data.selectedModel].value,
         autoDetect: this.data.autoDetect
       },
-      success: (res) => {
-        console.log('上传成功:', res)
+              success: (res) => {
+          // console.log('上传成功:', res)
         try {
           const result = JSON.parse(res.data)
           this.handleASRResult(result)
         } catch (err) {
-          console.error('解析响应失败:', err)
-          wx.hideLoading()
+          console.error('解析结果失败:', err)
           wx.showToast({
-            title: '解析失败',
+            title: '处理失败',
             icon: 'error'
           })
         }
       },
       fail: (err) => {
         console.error('上传失败:', err)
-        wx.hideLoading()
         wx.showToast({
           title: '上传失败',
           icon: 'error'
         })
+      },
+      complete: () => {
+        wx.hideLoading()
+        this.setData({ isProcessing: false })
       }
     })
   },
 
   // 处理ASR结果
   handleASRResult(result) {
-    wx.hideLoading()
+    // console.log('处理ASR结果:', result)
     
-    if (result.success) {
-      let recognizedText = ''
-      let translatedText = ''
-      let detectedLanguage = ''
-      let audioUrl = ''
-      
-      if (typeof result.data === 'object') {
-        recognizedText = result.data.originalText || ''
-        translatedText = result.data.translatedText || ''
-        detectedLanguage = result.data.detectedLanguage || ''
-        audioUrl = result.data.audioUrl || ''
-      }
-      
-      // 检查语音识别结果是否为空
-      if (!recognizedText || recognizedText.trim() === '') {
+    if (result.success && result.data) {
+      // 检查是否有原始文本（ASR结果）
+      if (result.data.originalText) {
+        const originalText = result.data.originalText
+        
         this.setData({
-          originalText: '录音为空',
-          translatedText: '',
-          detectedLanguage: ''
+          originalText: originalText
         })
         
-        wx.showToast({
-          title: '录音为空，请重新录音',
-          icon: 'none',
-          duration: 2000
+        // console.log('识别结果:', originalText)
+        
+        // 如果有翻译结果，直接使用
+        if (result.data.translatedText) {
+          this.setData({
+            translatedText: result.data.translatedText
+          })
+          
+          // 自动播放翻译结果
+          if (result.data.audioUrl) {
+            this.autoPlayTranslation(result.data.translatedText, result.data.audioUrl)
+          }
+          
+          // 连续模式下，识别完成后自动开始下一句录音
+          if (this.data.continuousMode && !this.data.autoStartNext) {
+            // console.log('连续模式：识别完成，准备开始下一句录音')
+            this.setData({ autoStartNext: true })
+            // 延迟2秒后开始下一句录音，给用户查看结果的时间
+            setTimeout(() => {
+              if (this.data.continuousMode && this.data.autoStartNext) {
+                // console.log('连续模式：开始下一句录音')
+                this.startRecording()
+              }
+            }, 2000)
+          }
+        } else {
+          // 如果没有翻译结果，手动调用翻译
+          this.translateText(originalText)
+        }
+      } else if (result.data.text) {
+        // 兼容旧的格式
+        const originalText = result.data.text
+        
+        this.setData({
+          originalText: originalText
         })
-        return
+        
+        // console.log('识别结果:', originalText)
+        
+        // 自动开始翻译
+        this.translateText(originalText)
+      } else {
+        console.error('ASR识别失败: 没有识别到文本', result)
+        wx.showToast({
+          title: '识别失败: 没有识别到文本',
+          icon: 'error'
+        })
+        
+        // 连续模式下，即使识别失败也继续下一句
+        if (this.data.continuousMode && !this.data.autoStartNext) {
+          // console.log('连续模式：识别失败，准备开始下一句录音')
+          this.setData({ autoStartNext: true })
+          setTimeout(() => {
+            if (this.data.continuousMode && this.data.autoStartNext) {
+              this.startRecording()
+            }
+          }, 2000)
+        }
       }
-      
-      this.setData({
-        originalText: recognizedText,
-        translatedText: translatedText,
-        detectedLanguage: detectedLanguage
-      })
-
-      if (translatedText) {
-        this.autoPlayTranslation(translatedText, audioUrl)
-      }
-
-      wx.showToast({
-        title: '翻译完成',
-        icon: 'success'
-      })
     } else {
-      console.log('ASR错误详情:', result.error)
+      console.error('ASR识别失败:', result)
       wx.showToast({
-        title: result.error || '翻译失败',
-        icon: 'error',
-        duration: 3000
+        title: '识别失败: ' + (result.error || '未知错误'),
+        icon: 'error'
       })
+      
+      // 连续模式下，即使识别失败也继续下一句
+      if (this.data.continuousMode && !this.data.autoStartNext) {
+        // console.log('连续模式：识别失败，准备开始下一句录音')
+        this.setData({ autoStartNext: true })
+        setTimeout(() => {
+          if (this.data.continuousMode && this.data.autoStartNext) {
+            this.startRecording()
+          }
+        }, 2000)
+      }
     }
   },
 
-  // 调用Go服务进行API请求
+  // 调用Go服务
   callGoService(action, data) {
     return new Promise((resolve, reject) => {
-      // 获取当前选择的模型
-      const selectedModel = this.data.models[this.data.selectedModel].value
-      
       wx.request({
-        url: this.data.goServiceUrl,
+        url: this.data.goServiceUrl,  // 直接使用根路径
         method: 'POST',
         data: {
-          action: action,
-          model: selectedModel, // 传递选择的模型
-          autoDetect: this.data.autoDetect, // 传递自动检测参数
+          action: action,  // 将action作为请求体的一部分
           ...data
         },
         header: {
-          'Content-Type': 'application/json'
+          'content-type': 'application/json'
         },
         success: (res) => {
-          console.log(`Go服务响应 (${action}):`, res.data)
-          if (res.statusCode === 200) {
-            resolve(res.data)
-          } else {
-            reject(new Error(`HTTP错误: ${res.statusCode}`))
-          }
+          // console.log(`${action} 成功:`, res.data)
+          resolve(res.data)
         },
         fail: (err) => {
-          console.error(`Go服务调用失败 (${action}):`, err)
+          console.error(`${action} 失败:`, err)
           reject(err)
         }
       })
     })
   },
 
-  // 语音识别
-  performASR(audioUrl) {
-    // 调用Go服务进行完整的语音翻译流程
-    this.callGoService('translate', { 
-      audioUrl: audioUrl,
-      targetLanguage: this.data.selectedLanguage
-    })
-      .then(result => {
-        wx.hideLoading()
-        
-        if (result.success) {
-          let recognizedText = ''
-          let translatedText = ''
-          let detectedLanguage = ''
-          let audioUrl = ''
-          
-          // 兼容不同的返回格式
-          if (typeof result.data === 'object') {
-            recognizedText = result.data.originalText || ''
-            translatedText = result.data.translatedText || ''
-            detectedLanguage = result.data.detectedLanguage || ''
-            audioUrl = result.data.audioUrl || ''
-          } else {
-            recognizedText = '语音识别结果解析失败'
-          }
-          
-          // 检查语音识别结果是否为空
-          if (!recognizedText || recognizedText.trim() === '') {
-            this.setData({
-              originalText: '录音为空',
-              translatedText: '',
-              detectedLanguage: ''
-            })
-            
-            wx.showToast({
-              title: '录音为空，请重新录音',
-              icon: 'none',
-              duration: 2000
-            })
-            return
-          }
-          
-          this.setData({
-            originalText: recognizedText,
-            translatedText: translatedText,
-            detectedLanguage: detectedLanguage
-          })
-
-          // 自动播放翻译结果
-          if (translatedText) {
-            this.autoPlayTranslation(translatedText, audioUrl)
-          }
-
-          wx.showToast({
-            title: '翻译完成',
-            icon: 'success'
-          })
-        } else {
-          wx.showToast({
-            title: result.error || '翻译失败',
-            icon: 'error'
-          })
-        }
+  // 执行ASR识别
+  async performASR(audioUrl) {
+    try {
+      const result = await this.callGoService('asr', {
+        audioUrl: audioUrl,
+        targetLanguage: this.data.selectedLanguage
       })
-      .catch(err => {
-        wx.hideLoading()
-        console.error('翻译失败:', err)
-        wx.showToast({
-          title: '翻译失败',
-          icon: 'error'
+      
+      if (result.success && result.data && result.data.text) {
+        this.setData({
+          originalText: result.data.text
         })
+        
+        // console.log('ASR识别结果:', result.data.text)
+        
+        // 自动开始翻译
+        this.translateText(result.data.text)
+      } else {
+        throw new Error(result.error || 'ASR识别失败')
+      }
+    } catch (err) {
+      console.error('ASR识别失败:', err)
+      wx.showToast({
+        title: '识别失败',
+        icon: 'error'
       })
+    }
   },
 
   // 翻译文本
-  translateText(text) {
-    if (!text.trim()) {
+  async translateText(text) {
+    if (!text || !text.trim()) {
+      // console.log('文本为空，跳过翻译')
+      return
+    }
+
+    // console.log('开始翻译文本:', text)
+    
+    wx.showLoading({
+      title: '正在翻译...'
+    })
+
+    try {
+      const result = await this.callGoService('text_translate', {
+        text: text,
+        targetLanguage: this.data.selectedLanguage,
+        model: this.data.models[this.data.selectedModel].value,
+        autoDetect: this.data.autoDetect
+      })
+
+      if (result.success && result.data) {
+        const translatedText = result.data.translatedText
+        const audioUrl = result.data.audioUrl
+        const audioData = result.data.audioData
+
+        this.setData({
+          translatedText: translatedText
+        })
+
+        // console.log('翻译结果:', translatedText)
+
+        // 自动播放翻译结果
+        this.autoPlayTranslation(translatedText, audioUrl, audioData)
+      } else {
+        throw new Error(result.error || '翻译失败')
+      }
+    } catch (err) {
+      console.error('翻译失败:', err)
       wx.showToast({
-        title: '请输入要翻译的文本',
+        title: '翻译失败',
+        icon: 'error'
+      })
+    } finally {
+      wx.hideLoading()
+    }
+  },
+
+  // 自动播放翻译结果
+  autoPlayTranslation(text, audioUrl, audioData) {
+    // console.log('自动播放翻译结果:', text)
+    
+    if (audioData) {
+      // 使用base64音频数据
+      const audioSrc = `data:audio/mp3;base64,${audioData}`
+      this.data.audioContext.src = audioSrc
+    } else if (audioUrl) {
+      // 使用音频URL
+      this.data.audioContext.src = audioUrl
+    } else {
+      console.error('没有音频数据')
+      wx.showToast({
+        title: '没有音频数据',
+        icon: 'error'
+      })
+      return
+    }
+
+    // 开始播放
+    this.data.audioContext.play()
+  },
+
+  // 手动播放翻译结果
+  playTranslation() {
+    if (this.data.isPlaying) {
+      // console.log('正在播放中')
+      return
+    }
+
+    if (!this.data.translatedText) {
+      // console.log('没有翻译结果')
+      wx.showToast({
+        title: '没有翻译结果',
         icon: 'none'
       })
       return
     }
 
-    wx.showLoading({
-      title: '正在翻译...'
-    })
-
-    this.callGoService('text_translate', {
-      text: text,
-      targetLanguage: this.data.selectedLanguage
-    })
-      .then(result => {
-        wx.hideLoading()
-        
-        if (result.success) {
-          let translatedText = ''
-          let detectedLanguage = ''
-          let audioUrl = ''
-          
-          if (typeof result.data === 'object') {
-            translatedText = result.data.translatedText || ''
-            detectedLanguage = result.data.detectedLanguage || ''
-            audioUrl = result.data.audioUrl || ''
-          }
-          
-          this.setData({
-            originalText: text,
-            translatedText: translatedText,
-            detectedLanguage: detectedLanguage
-          })
-
-          // 自动播放翻译结果
-          if (translatedText) {
-            this.autoPlayTranslation(translatedText, audioUrl)
-          }
-
-          wx.showToast({
-            title: '翻译完成',
-            icon: 'success'
-          })
-        } else {
-          wx.showToast({
-            title: result.error || '翻译失败',
-            icon: 'error'
-          })
-        }
-      })
-      .catch(err => {
-        wx.hideLoading()
-        console.error('翻译失败:', err)
-        wx.showToast({
-          title: '翻译失败',
-          icon: 'error'
-        })
-      })
+    // 重新播放当前翻译结果
+    this.translateText(this.data.originalText)
   },
 
   // 输入框变化
@@ -425,103 +671,33 @@ Page({
 
   // 翻译输入文本
   translateInputText() {
-    this.translateText(this.data.inputText)
+    if (this.data.inputText.trim()) {
+      this.translateText(this.data.inputText)
+    }
   },
 
   // 语言选择变化
   onLanguageChange(e) {
     const index = e.detail.value
-    const language = this.data.languages[index]
+    const selectedLanguage = this.data.languages[index].value
+    
+    // console.log('语言选择变化:', index, selectedLanguage)
+    
     this.setData({
-      selectedLanguage: language.value
+      selectedLanguage: selectedLanguage
+    })
+    
+    wx.showToast({
+      title: `已选择${this.data.languages[index].label}`,
+      icon: 'success'
     })
   },
 
   // 模型选择变化
   onModelChange(e) {
-    const index = e.detail.value
     this.setData({
-      selectedModel: index
+      selectedModel: e.detail.value
     })
-  },
-
-  // 自动播放翻译
-  autoPlayTranslation(text, audioUrl) {
-    if (audioUrl) {
-      console.log('自动播放音频:', audioUrl)
-      this.data.audioContext.src = audioUrl
-      this.data.audioContext.play()
-      
-      // 添加音频播放状态监听
-      this.data.audioContext.onPlay(() => {
-        console.log('音频开始播放')
-        wx.showToast({
-          title: '开始播放语音',
-          icon: 'success',
-          duration: 1000
-        })
-      })
-      
-      this.data.audioContext.onError((err) => {
-        console.error('音频播放失败:', err)
-        wx.showToast({
-          title: '音频播放失败',
-          icon: 'error'
-        })
-      })
-    } else {
-      console.log('自动播放翻译文本:', text)
-    }
-  },
-
-  // 播放翻译语音
-  playTranslation() {
-    if (!this.data.translatedText) {
-      wx.showToast({
-        title: '没有可播放的翻译',
-        icon: 'none'
-      })
-      return
-    }
-
-    // 重新调用TTS服务生成音频
-    wx.showLoading({
-      title: '正在生成语音...'
-    })
-
-    this.callGoService('text_translate', {
-      text: this.data.translatedText,
-      targetLanguage: this.data.selectedLanguage
-    })
-      .then(result => {
-        wx.hideLoading()
-        
-        if (result.success && result.data.audioUrl) {
-          const audioUrl = result.data.audioUrl
-          console.log('播放音频URL:', audioUrl)
-          
-          this.data.audioContext.src = audioUrl
-          this.data.audioContext.play()
-          
-          wx.showToast({
-            title: '开始播放',
-            icon: 'success'
-          })
-        } else {
-          wx.showToast({
-            title: result.error || 'TTS生成失败',
-            icon: 'none'
-          })
-        }
-      })
-      .catch(err => {
-        wx.hideLoading()
-        console.error('TTS调用失败', err)
-        wx.showToast({
-          title: 'TTS生成失败',
-          icon: 'error'
-        })
-      })
   },
 
   // 清除结果
@@ -529,7 +705,6 @@ Page({
     this.setData({
       originalText: '',
       translatedText: '',
-      detectedLanguage: '',
       inputText: ''
     })
   },
@@ -542,7 +717,7 @@ Page({
         data: text,
         success: () => {
           wx.showToast({
-            title: '已复制到剪贴板',
+            title: '已复制',
             icon: 'success'
           })
         }
@@ -550,20 +725,15 @@ Page({
     }
   },
 
-
-
   // 预加载常用翻译
   preloadCommonTranslations() {
-    // 可以在这里预加载一些常用的翻译
-    console.log('预加载常用翻译')
+    // console.log('预加载常用翻译')
   },
 
-  // 跳转到历史记录页面
+  // 跳转到历史记录
   goToHistory() {
     wx.navigateTo({
       url: '/pages/history/index'
     })
-  },
-
-
+  }
 }) 

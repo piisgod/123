@@ -13,6 +13,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // 请求结构体
@@ -41,6 +45,7 @@ type TranslationResult struct {
 	OriginalText     string `json:"originalText"`
 	TranslatedText   string `json:"translatedText"`
 	AudioURL         string `json:"audioUrl"`
+	AudioData        string `json:"audioData,omitempty"`        // base64编码的音频数据
 	DetectedLanguage string `json:"detectedLanguage,omitempty"` // 新增检测到的语言
 }
 
@@ -102,9 +107,9 @@ func getTranslationModel(modelName string) TranslationModel {
 				"Content-Type":  "application/json",
 			},
 		}
-	default: // 通义千问qwen-max
+	default: // 通义千问qwen-plus
 		return TranslationModel{
-			Name:     "qwen-max",
+			Name:     "qwen-plus",
 			Endpoint: "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation",
 			APIKey:   os.Getenv("ALIYUN_API_KEY"),
 			Timeout:  8 * time.Second,
@@ -129,7 +134,7 @@ func detectLanguage(text string) (string, error) {
 语言代码：`, text)
 
 	requestBody := map[string]interface{}{
-		"model": "qwen-max",
+		"model": "qwen-plus",
 		"input": map[string]interface{}{
 			"messages": []map[string]interface{}{
 				{
@@ -214,16 +219,10 @@ func detectLanguage(text string) (string, error) {
 	return simpleLanguageDetection(text), nil
 }
 
-// 简单的语言检测（基于正则表达式）
+// 简单的语言检测（基于正则表达式）- 仅作为备用方案
 func simpleLanguageDetection(text string) string {
-	// 中文字符检测
-	chinesePattern := regexp.MustCompile(`[\x{4e00}-\x{9fff}]`)
-	if chinesePattern.MatchString(text) {
-		return "zh"
-	}
-
-	// 日文字符检测
-	japanesePattern := regexp.MustCompile(`[\x{3040}-\x{309f}\x{30a0}-\x{30ff}\x{4e00}-\x{9faf}]`)
+	// 日文字符检测（平假名、片假名）
+	japanesePattern := regexp.MustCompile(`[\x{3040}-\x{309f}\x{30a0}-\x{30ff}]`)
 	if japanesePattern.MatchString(text) {
 		return "ja"
 	}
@@ -232,6 +231,12 @@ func simpleLanguageDetection(text string) string {
 	koreanPattern := regexp.MustCompile(`[\x{ac00}-\x{d7af}]`)
 	if koreanPattern.MatchString(text) {
 		return "ko"
+	}
+
+	// 中文字符检测
+	chinesePattern := regexp.MustCompile(`[\x{4e00}-\x{9fff}]`)
+	if chinesePattern.MatchString(text) {
+		return "zh"
 	}
 
 	// 默认英语
@@ -243,49 +248,43 @@ func smartTranslate(text, targetLang, modelName string, autoDetect bool) (string
 	var sourceLang string
 	var err error
 
-	// fmt.Printf("=== 翻译调试信息 ===\n")
-	// fmt.Printf("输入文本: %s\n", text)
-	// fmt.Printf("目标语言: %s\n", targetLang)
-	// fmt.Printf("模型名称: %s\n", modelName)
-	// fmt.Printf("自动检测: %v\n", autoDetect)
-
 	if autoDetect {
-		// 使用简单语言检测，避免AI检测失败
+		// 使用简单语言检测作为备用方案
 		sourceLang = simpleLanguageDetection(text)
-		// fmt.Printf("自动检测源语言: %s\n", sourceLang)
+		fmt.Printf("使用简单语言检测: %s -> %s\n", text, sourceLang)
 	} else {
 		// 默认假设为中文
 		sourceLang = "zh"
-		// fmt.Printf("使用默认源语言: %s\n", sourceLang)
+		fmt.Printf("使用默认源语言: %s\n", sourceLang)
 	}
 
-	// 如果源语言和目标语言相同，直接返回原文
-	if sourceLang == targetLang {
-		// fmt.Printf("源语言和目标语言相同(%s)，直接返回原文\n", sourceLang)
-		return text, sourceLang, nil
+	// 构建更简洁的翻译指令
+	var prompt string
+	switch targetLang {
+	case "ja":
+		prompt = fmt.Sprintf("Translate to Japanese: %s", text)
+	case "en":
+		prompt = fmt.Sprintf("Translate to English: %s", text)
+	case "ko":
+		prompt = fmt.Sprintf("Translate to Korean: %s", text)
+	case "zh":
+		prompt = fmt.Sprintf("Translate to Chinese: %s", text)
+	default:
+		prompt = fmt.Sprintf("Translate to %s: %s", targetLang, text)
 	}
-
-	// fmt.Printf("源语言(%s) != 目标语言(%s)，开始翻译\n", sourceLang, targetLang)
-
-	// 简化的翻译提示
-	prompt := fmt.Sprintf("Translate to %s: %s", targetLang, text)
 
 	// 获取模型配置
-	if modelName == "" {
-		modelName = os.Getenv("TRANSLATION_MODEL")
-	}
 	modelConfig := getTranslationModel(modelName)
 
 	var requestBody map[string]interface{}
 
 	// 根据模型选择构建请求
 	var modelToUse string
-	if modelName == "deepseek-r1" {
-		modelToUse = "deepseek-r1-0528" // 使用0528版本
-	} else if modelName == "deepseek-r1-0528" {
+	if modelName == "deepseek-r1-0528" {
 		modelToUse = "deepseek-r1-0528"
 	} else {
-		modelToUse = "qwen-max" // 默认使用qwen-max
+		// modelToUse = "qwen-max" // 默认使用qwen-max
+		modelToUse = "qwen-plus"
 	}
 
 	requestBody = map[string]interface{}{
@@ -294,7 +293,7 @@ func smartTranslate(text, targetLang, modelName string, autoDetect bool) (string
 			"messages": []map[string]interface{}{
 				{
 					"role":    "system",
-					"content": "你是翻译专家。只输出翻译结果，不要任何解释、注释、说明或额外内容。不要使用星号、括号或任何格式标记。",
+					"content": "你是翻译专家。请将用户输入的文本翻译成指定语言。只输出翻译结果，不要任何解释、注释、说明、指令或额外内容。不要使用星号、括号或任何格式标记。不要重复原文或添加任何元信息。不要包含任何指令文本。",
 				},
 				{
 					"role":    "user",
@@ -303,9 +302,10 @@ func smartTranslate(text, targetLang, modelName string, autoDetect bool) (string
 			},
 		},
 		"parameters": map[string]interface{}{
-			"result_format": "message",
-			"max_tokens":    200,
-			"temperature":   0.1,
+			"result_format":   "message",
+			"max_tokens":      200,
+			"temperature":     0.1,
+			"enable_thinking": false,
 		},
 	}
 
@@ -326,23 +326,17 @@ func smartTranslate(text, targetLang, modelName string, autoDetect bool) (string
 
 	resp, err := client.Do(req)
 	if err != nil {
-		// fmt.Printf("翻译请求失败: %v\n", err)
 		return "", sourceLang, err
 	}
 	defer resp.Body.Close()
 
 	body, err := ioutil.ReadAll(resp.Body)
 	if err != nil {
-		// fmt.Printf("读取响应失败: %v\n", err)
 		return "", sourceLang, err
 	}
 
-	// fmt.Printf("翻译API响应状态码: %d\n", resp.StatusCode)
-	// fmt.Printf("翻译API响应内容: %s\n", string(body))
-
 	var result map[string]interface{}
 	if err := json.Unmarshal(body, &result); err != nil {
-		// fmt.Printf("解析响应JSON失败: %v\n", err)
 		return "", sourceLang, err
 	}
 
@@ -369,6 +363,64 @@ func smartTranslate(text, targetLang, modelName string, autoDetect bool) (string
 							parts := strings.Split(translatedText, "解释：")
 							translatedText = strings.TrimSpace(parts[0])
 						}
+
+						// 清理日语指令文本
+						if strings.Contains(translatedText, "次のテキストの言語を検出し、日本語に翻訳してください：") {
+							parts := strings.Split(translatedText, "次のテキストの言語を検出し、日本語に翻訳してください：")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+						if strings.Contains(translatedText, "次のテキストの言語を検出し、日本語に翻訳してください。") {
+							parts := strings.Split(translatedText, "次のテキストの言語を検出し、日本語に翻訳してください。")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+						if strings.Contains(translatedText, "日本語に翻訳してください。") {
+							parts := strings.Split(translatedText, "日本語に翻訳してください。")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+						if strings.Contains(translatedText, "日本語に、翻訳してください。") {
+							parts := strings.Split(translatedText, "日本語に、翻訳してください。")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+						// 清理其他语言的指令文本
+						if strings.Contains(translatedText, "Detect the language of the following text and translate it to") {
+							parts := strings.Split(translatedText, "Detect the language of the following text and translate it to")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+						if strings.Contains(translatedText, "Translate to Japanese:") {
+							parts := strings.Split(translatedText, "Translate to Japanese:")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+						if strings.Contains(translatedText, "Translate to English:") {
+							parts := strings.Split(translatedText, "Translate to English:")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+						if strings.Contains(translatedText, "Translate to Korean:") {
+							parts := strings.Split(translatedText, "Translate to Korean:")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+						if strings.Contains(translatedText, "Translate to Chinese:") {
+							parts := strings.Split(translatedText, "Translate to Chinese:")
+							if len(parts) > 1 {
+								translatedText = strings.TrimSpace(parts[1])
+							}
+						}
+
 						// 移除括号内的解释
 						re := regexp.MustCompile(`\s*\([^)]*\)\s*`)
 						translatedText = re.ReplaceAllString(translatedText, "")
@@ -400,166 +452,454 @@ func smartTranslate(text, targetLang, modelName string, autoDetect bool) (string
 
 // 语音识别
 func performASR(audioURL string) (string, error) {
-	apiKey := os.Getenv("ALIYUN_API_KEY")
-	if apiKey == "" {
-		return "", fmt.Errorf("未配置ALIYUN_API_KEY")
+	// 直接URL，下载到本地然后使用实时ASR
+	tempFile, err := downloadFileToTemp(audioURL)
+	if err != nil {
+		return "", fmt.Errorf("下载文件失败: %v", err)
 	}
-
-	// fmt.Printf("ASR请求 - 音频路径: %s\n", audioURL)
-
-	// 检查是否是本地文件路径
-	if strings.HasPrefix(audioURL, "http://tmp/") || strings.HasPrefix(audioURL, "/tmp/") {
-		// 这是微信开发者工具的临时文件路径
-		// fmt.Printf("检测到临时文件路径: %s\n", audioURL)
-		// 由于后端无法直接访问前端的临时文件，我们需要一个替代方案
-		// 暂时返回模拟结果，实际部署时需要实现文件传输
-		return "这是从临时文件识别的语音内容", nil
-	} else if strings.Contains(audioURL, "cloud://") {
-		// 处理微信云存储文件ID
-		actualURL, err := processCloudFileID(audioURL)
-		if err != nil {
-			return "", fmt.Errorf("云存储文件处理失败: %v", err)
-		}
-		// 下载云存储文件到本地，然后使用实时ASR
-		tempFile, err := downloadFileToTemp(actualURL)
-		if err != nil {
-			return "", fmt.Errorf("下载云存储文件失败: %v", err)
-		}
-		defer os.Remove(tempFile) // 清理临时文件
-		return performRealtimeASR(tempFile)
-	} else {
-		// 直接URL，下载到本地然后使用实时ASR
-		tempFile, err := downloadFileToTemp(audioURL)
-		if err != nil {
-			return "", fmt.Errorf("下载文件失败: %v", err)
-		}
-		defer os.Remove(tempFile) // 清理临时文件
-		return performRealtimeASR(tempFile)
-	}
-
+	defer os.Remove(tempFile) // 清理临时文件
+	return performRealtimeASR(tempFile)
 }
 
-// 语音合成
-func performTTS(text string) (string, error) {
+// WebSocket TTS相关结构体
+type TTSHeader struct {
+	Action       string                 `json:"action"`
+	TaskID       string                 `json:"task_id"`
+	Streaming    string                 `json:"streaming"`
+	Event        string                 `json:"event"`
+	ErrorCode    string                 `json:"error_code,omitempty"`
+	ErrorMessage string                 `json:"error_message,omitempty"`
+	Attributes   map[string]interface{} `json:"attributes"`
+}
+
+type TTSPayload struct {
+	TaskGroup  string     `json:"task_group"`
+	Task       string     `json:"task"`
+	Function   string     `json:"function"`
+	Model      string     `json:"model"`
+	Parameters TTSParams  `json:"parameters"`
+	Resources  []Resource `json:"resources"`
+	Input      TTSInput   `json:"input"`
+}
+
+type TTSParams struct {
+	TextType   string `json:"text_type"`
+	Voice      string `json:"voice"`
+	Format     string `json:"format"`
+	SampleRate int    `json:"sample_rate"`
+	Volume     int    `json:"volume"`
+	Rate       int    `json:"rate"`
+	Pitch      int    `json:"pitch"`
+}
+
+type Resource struct {
+	ResourceID   string `json:"resource_id"`
+	ResourceType string `json:"resource_type"`
+}
+
+type TTSInput struct {
+	Text string `json:"text"`
+}
+
+type TTSEvent struct {
+	Header  TTSHeader  `json:"header"`
+	Payload TTSPayload `json:"payload"`
+}
+
+// 语言到语音的映射
+var voiceMap = map[string]string{
+	"zh": "longyingcui",    // 中文
+	"en": "longyingcui",    // 英文
+	"ja": "loongtomoka_v2", // 日文
+	"ko": "loongkyong_v2",  // 韩文
+}
+
+func performTTS(text string, targetLanguage string) (string, error) {
 	apiKey := os.Getenv("ALIYUN_API_KEY")
 	if apiKey == "" {
 		return "", fmt.Errorf("未配置ALIYUN_API_KEY")
 	}
 
-	// 根据文本语言选择TTS模型和语音
-	var model, voice string
-
-	// 检测文本语言来选择合适的语音
-	if strings.Contains(text, "你好") || strings.Contains(text, "谢谢") || strings.Contains(text, "再见") ||
-		strings.Contains(text, "Hello") || strings.Contains(text, "Thank") || strings.Contains(text, "Goodbye") {
-		// 中文或英文文本
-		model = "qwen-tts"
-		voice = "Chelsie"
-	} else if strings.Contains(text, "こんにちは") || strings.Contains(text, "ありがとう") || strings.Contains(text, "さようなら") {
-		// 日文文本
-		model = "qwen-tts"
-		voice = "Serena" // 使用Serena语音
-	} else if strings.Contains(text, "안녕하세요") || strings.Contains(text, "감사합니다") || strings.Contains(text, "안녕히 가세요") {
-		// 韩文文本
-		model = "qwen-tts"
-		voice = "Ethan" // 使用Ethan语音
-	} else {
-		// 默认英文
-		model = "qwen-tts"
-		voice = "Cherry"
+	// 直接使用目标语言选择音色，不检测文本语言
+	voice := voiceMap[targetLanguage]
+	if voice == "" {
+		voice = "longyingcui" // 默认语音
 	}
 
-	// fmt.Printf("TTS请求 - 文本: %s, 模型: %s, 语音: %s\n", text, model, voice)
+	// 使用WebSocket连接进行TTS
+	audioURL, err := performTTSWithWebSocket(text, voice, apiKey)
+	if err != nil {
+		return "", fmt.Errorf("WebSocket TTS失败: %v", err)
+	}
 
-	requestBody := map[string]interface{}{
-		"model": model,
-		"input": map[string]interface{}{
-			"text":  text,
-			"voice": voice,
+	return audioURL, nil
+}
+
+// 使用WebSocket进行TTS
+func performTTSWithWebSocket(text, voice, apiKey string) (string, error) {
+	const wsURL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference/"
+
+	// 生成唯一的输出文件名
+	fileName := fmt.Sprintf("tts_%d.mp3", time.Now().UnixNano())
+	outputFile := fmt.Sprintf("/tmp/%s", fileName)
+
+	// 清空输出文件
+	if err := clearOutputFile(outputFile); err != nil {
+		return "", fmt.Errorf("清空输出文件失败: %v", err)
+	}
+
+	// 连接WebSocket
+	conn, err := connectTTSWebSocket(wsURL, apiKey)
+	if err != nil {
+		return "", fmt.Errorf("连接WebSocket失败: %v", err)
+	}
+	defer conn.Close()
+
+	// 启动结果接收器
+	done, taskStarted := startTTSResultReceiver(conn, outputFile)
+
+	// 发送run-task指令
+	taskID, err := sendTTSRunTaskCmd(conn, voice)
+	if err != nil {
+		return "", fmt.Errorf("发送run-task指令失败: %v", err)
+	}
+
+	// 等待task-started事件
+	for !*taskStarted {
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	// 发送待合成文本
+	if err := sendTTSContinueTaskCmd(conn, taskID, text); err != nil {
+		return "", fmt.Errorf("发送待合成文本失败: %v", err)
+	}
+
+	// 发送finish-task指令
+	if err := sendTTSFinishTaskCmd(conn, taskID); err != nil {
+		return "", fmt.Errorf("发送finish-task指令失败: %v", err)
+	}
+
+	// 等待接收结果
+	success := <-done
+	if !success {
+		return "", fmt.Errorf("TTS任务失败")
+	}
+
+	// 将文件添加到全局映射中
+	audioFilesMutex.Lock()
+	audioFiles[fileName] = outputFile
+	audioFilesMutex.Unlock()
+
+	// 返回HTTP URL
+	audioURL := fmt.Sprintf("http://10.30.37.166:8081/audio/%s", fileName)
+	// audioURL := fmt.Sprintf("http://localhost:8081/audio/%s", fileName)
+	return audioURL, nil
+}
+
+// 连接TTS WebSocket
+func connectTTSWebSocket(wsURL, apiKey string) (*websocket.Conn, error) {
+	header := make(http.Header)
+	header.Add("X-DashScope-DataInspection", "enable")
+	header.Add("Authorization", fmt.Sprintf("bearer %s", apiKey))
+
+	dialer := websocket.DefaultDialer
+	conn, _, err := dialer.Dial(wsURL, header)
+	if err != nil {
+		return nil, err
+	}
+	return conn, nil
+}
+
+// 发送TTS run-task指令
+func sendTTSRunTaskCmd(conn *websocket.Conn, voice string) (string, error) {
+	taskID := uuid.New().String()
+	runTaskCmd := TTSEvent{
+		Header: TTSHeader{
+			Action:    "run-task",
+			TaskID:    taskID,
+			Streaming: "duplex",
+		},
+		Payload: TTSPayload{
+			TaskGroup: "audio",
+			Task:      "tts",
+			Function:  "SpeechSynthesizer",
+			Model:     "cosyvoice-v2",
+			Parameters: TTSParams{
+				TextType:   "PlainText",
+				Voice:      voice,
+				Format:     "mp3",
+				SampleRate: 22050,
+				Volume:     80, // 增加音量
+				Rate:       1,  // 正常语速
+				Pitch:      1,  // 正常音调
+			},
+			Input: TTSInput{},
 		},
 	}
 
-	jsonData, err := json.Marshal(requestBody)
+	runTaskCmdJSON, err := json.Marshal(runTaskCmd)
 	if err != nil {
-		return "", fmt.Errorf("TTS请求序列化失败: %v", err)
+		return "", err
 	}
 
-	client := &http.Client{Timeout: 15 * time.Second}
-	req, err := http.NewRequest("POST", "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation", bytes.NewBuffer(jsonData))
-	if err != nil {
-		return "", fmt.Errorf("TTS请求创建失败: %v", err)
+	err = conn.WriteMessage(websocket.TextMessage, runTaskCmdJSON)
+	return taskID, err
+}
+
+// 发送TTS continue-task指令
+func sendTTSContinueTaskCmd(conn *websocket.Conn, taskID, text string) error {
+	continueTaskCmd := TTSEvent{
+		Header: TTSHeader{
+			Action:    "continue-task",
+			TaskID:    taskID,
+			Streaming: "duplex",
+		},
+		Payload: TTSPayload{
+			Input: TTSInput{
+				Text: text,
+			},
+		},
 	}
 
-	req.Header.Set("Authorization", "Bearer "+apiKey)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-DashScope-SSE", "enable")
-
-	// fmt.Printf("发送TTS请求到: %s\n", req.URL.String())
-
-	resp, err := client.Do(req)
+	continueTaskCmdJSON, err := json.Marshal(continueTaskCmd)
 	if err != nil {
-		return "", fmt.Errorf("TTS请求发送失败: %v", err)
-	}
-	defer resp.Body.Close()
-
-	// fmt.Printf("TTS响应状态码: %d\n", resp.StatusCode)
-
-	body, err := ioutil.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("TTS响应读取失败: %v", err)
+		return err
 	}
 
-	// fmt.Printf("TTS响应内容: %s\n", string(body))
+	return conn.WriteMessage(websocket.TextMessage, continueTaskCmdJSON)
+}
 
-	// 解析SSE格式的响应
-	lines := strings.Split(string(body), "\n")
-	var audioURL string
+// 发送TTS finish-task指令
+func sendTTSFinishTaskCmd(conn *websocket.Conn, taskID string) error {
+	finishTaskCmd := TTSEvent{
+		Header: TTSHeader{
+			Action:    "finish-task",
+			TaskID:    taskID,
+			Streaming: "duplex",
+		},
+		Payload: TTSPayload{
+			Input: TTSInput{},
+		},
+	}
 
-	for _, line := range lines {
-		if strings.HasPrefix(line, "data:") {
-			data := strings.TrimPrefix(line, "data:")
-			if data == "" {
-				continue
+	finishTaskCmdJSON, err := json.Marshal(finishTaskCmd)
+	if err != nil {
+		return err
+	}
+
+	return conn.WriteMessage(websocket.TextMessage, finishTaskCmdJSON)
+}
+
+// 启动TTS结果接收器
+func startTTSResultReceiver(conn *websocket.Conn, outputFile string) (chan bool, *bool) {
+	done := make(chan bool, 1)
+	taskStarted := new(bool)
+	*taskStarted = false
+
+	go func() {
+		defer close(done)
+		for {
+			msgType, message, err := conn.ReadMessage()
+			if err != nil {
+				fmt.Printf("读取WebSocket消息失败: %v\n", err)
+				done <- false
+				return
 			}
 
-			var result map[string]interface{}
-			if err := json.Unmarshal([]byte(data), &result); err != nil {
-				continue
-			}
-
-			// 检查是否有错误
-			if code, exists := result["code"]; exists {
-				message := ""
-				if msg, ok := result["message"].(string); ok {
-					message = msg
+			if msgType == websocket.BinaryMessage {
+				// 处理二进制音频流 - 以追加模式写入文件
+				// fmt.Printf("接收到音频数据块，长度: %d 字节\n", len(message))
+				if err := writeBinaryDataToFile(message, outputFile); err != nil {
+					fmt.Printf("写入二进制数据失败: %v\n", err)
+					done <- false
+					return
+				}
+			} else {
+				// 处理文本消息
+				var event TTSEvent
+				err = json.Unmarshal(message, &event)
+				if err != nil {
+					fmt.Printf("解析TTS事件失败: %v\n", err)
+					continue
 				}
 
-				// 特殊处理配额用完的情况
-				if code == "Throttling.AllocationQuota" {
-					return "", fmt.Errorf("API免费额度已用完，请升级到付费版本或等待下月重置")
-				}
-
-				return "", fmt.Errorf("TTS API错误: %v - %s", code, message)
-			}
-
-			// 提取音频URL
-			if output, ok := result["output"].(map[string]interface{}); ok {
-				if audio, ok := output["audio"].(map[string]interface{}); ok {
-					if url, ok := audio["url"].(string); ok && url != "" {
-						audioURL = url
-						break
-					}
+				// 根据阿里云文档处理事件
+				switch event.Header.Event {
+				case "task-started":
+					// fmt.Printf("收到TTS task-started事件\n")
+					*taskStarted = true
+				case "result-generated":
+					// 忽略result-generated事件
+					// fmt.Printf("收到TTS result-generated事件（忽略）\n")
+				case "task-finished":
+					// fmt.Printf("收到TTS task-finished事件，任务完成\n")
+					done <- true
+					return
+				case "task-failed":
+					fmt.Printf("TTS任务失败: %s\n", event.Header.ErrorMessage)
+					done <- false
+					return
+				default:
+					// fmt.Printf("预料之外的TTS事件: %v\n", event)
 				}
 			}
 		}
+	}()
+
+	return done, taskStarted
+}
+
+// 写入二进制数据到文件
+func writeBinaryDataToFile(data []byte, filePath string) error {
+	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	_, err = file.Write(data)
+	if err != nil {
+		return err
 	}
 
-	if audioURL != "" {
-		// fmt.Printf("成功获取音频URL: %s\n", audioURL)
-		return audioURL, nil
-	}
+	return nil
+}
 
-	return "", fmt.Errorf("无法解析TTS结果，响应内容: %s", string(body))
+// 清空输出文件
+func clearOutputFile(filePath string) error {
+	file, err := os.OpenFile(filePath, os.O_TRUNC|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	file.Close()
+	return nil
+}
+
+// 全局变量存储音频文件
+var audioFiles = make(map[string]string) // fileName -> filePath
+var audioFilesMutex sync.RWMutex
+
+// 处理TTS事件（保留兼容性）
+func handleTTSEvent(event TTSEvent, taskStarted *bool) bool {
+	switch event.Header.Event {
+	case "task-started":
+		fmt.Println("收到TTS task-started事件")
+		*taskStarted = true
+	case "result-generated":
+		// 忽略result-generated事件
+		return false
+	case "task-finished":
+		fmt.Println("TTS任务完成")
+		return true
+	case "task-failed":
+		if event.Header.ErrorMessage != "" {
+			fmt.Printf("TTS任务失败: %s\n", event.Header.ErrorMessage)
+		} else {
+			fmt.Println("TTS任务失败，未知原因")
+		}
+		return true
+	default:
+		fmt.Printf("预料之外的TTS事件: %v\n", event)
+	}
+	return false
+}
+
+// 新增: 直接TTS音频流接口
+func handleTTSStream(w http.ResponseWriter, r *http.Request) {
+	var req Request
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "请求参数解析失败", 400)
+		return
+	}
+	if req.Text == "" {
+		http.Error(w, "缺少text参数", 400)
+		return
+	}
+	if req.TargetLanguage == "" {
+		http.Error(w, "缺少targetLanguage参数", 400)
+		return
+	}
+	audioData, err := performTTSStream(req.Text, req.TargetLanguage)
+	if err != nil {
+		http.Error(w, "TTS失败: "+err.Error(), 500)
+		return
+	}
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Write(audioData)
+}
+
+// 修改: 直接返回音频数据
+func performTTSStream(text string, targetLanguage string) ([]byte, error) {
+	apiKey := os.Getenv("ALIYUN_API_KEY")
+	if apiKey == "" {
+		return nil, fmt.Errorf("未配置ALIYUN_API_KEY")
+	}
+	// 直接使用目标语言选择音色，不检测文本语言
+	voice := voiceMap[targetLanguage]
+	if voice == "" {
+		voice = "longyingcui"
+	}
+	return performTTSWithWebSocketStream(text, voice, apiKey)
+}
+
+// 修改: WebSocket TTS直接返回音频数据
+func performTTSWithWebSocketStream(text, voice, apiKey string) ([]byte, error) {
+	const wsURL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference/"
+	conn, err := connectTTSWebSocket(wsURL, apiKey)
+	if err != nil {
+		return nil, fmt.Errorf("连接WebSocket失败: %v", err)
+	}
+	defer conn.Close()
+	done, taskStarted := startTTSResultReceiverStream(conn)
+	taskID, err := sendTTSRunTaskCmd(conn, voice)
+	if err != nil {
+		return nil, fmt.Errorf("发送run-task指令失败: %v", err)
+	}
+	for !*taskStarted {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := sendTTSContinueTaskCmd(conn, taskID, text); err != nil {
+		return nil, fmt.Errorf("发送待合成文本失败: %v", err)
+	}
+	if err := sendTTSFinishTaskCmd(conn, taskID); err != nil {
+		return nil, fmt.Errorf("发送finish-task指令失败: %v", err)
+	}
+	audioData := <-done
+	if audioData == nil || len(audioData) == 0 {
+		return nil, fmt.Errorf("未获取到音频数据")
+	}
+	return audioData, nil
+}
+
+// 新增: TTS结果接收器，直接返回音频数据
+func startTTSResultReceiverStream(conn *websocket.Conn) (chan []byte, *bool) {
+	done := make(chan []byte, 1)
+	taskStarted := new(bool)
+	*taskStarted = false
+	go func() {
+		defer close(done)
+		for {
+			msgType, message, err := conn.ReadMessage()
+			if err != nil {
+				done <- nil
+				return
+			}
+			if msgType == websocket.BinaryMessage {
+				done <- message
+				return
+			} else {
+				var event TTSEvent
+				err = json.Unmarshal(message, &event)
+				if err != nil {
+					continue
+				}
+				if handleTTSEvent(event, taskStarted) {
+					return
+				}
+			}
+		}
+	}()
+	return done, taskStarted
 }
 
 // HTTP处理函数
@@ -618,7 +958,7 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// 使用真实TTS API
-		audioURL, err := performTTS(translatedText)
+		audioURL, err := performTTS(translatedText, request.TargetLanguage)
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			json.NewEncoder(w).Encode(Response{Success: false, Error: "语音合成失败"})
@@ -640,7 +980,7 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 			SourceLanguage: detectedLang,
 			TargetLanguage: request.TargetLanguage,
 			Model:          request.Model,
-			AudioURL:       audioURL,
+			AudioURL:       "", // 使用base64数据，不保存URL
 			CreatedAt:      time.Now(),
 			Type:           "voice",
 		}
@@ -665,7 +1005,7 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// 使用真实TTS API
-		audioURL, err := performTTS(translatedText)
+		audioURL, err := performTTS(translatedText, request.TargetLanguage)
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			json.NewEncoder(w).Encode(Response{Success: false, Error: "语音合成失败"})
@@ -687,7 +1027,7 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 			SourceLanguage: detectedLang,
 			TargetLanguage: request.TargetLanguage,
 			Model:          request.Model,
-			AudioURL:       audioURL,
+			AudioURL:       "", // 使用base64数据，不保存URL
 			CreatedAt:      time.Now(),
 			Type:           "text",
 		}
@@ -811,11 +1151,12 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	autoDetectStr := r.FormValue("autoDetect")
 	autoDetect := autoDetectStr == "true"
 
-	// fmt.Printf("=== 文件上传调试信息 ===\n")
-	// fmt.Printf("Action: %s\n", action)
-	// fmt.Printf("TargetLanguage: %s\n", targetLanguage)
-	// fmt.Printf("Model: %s\n", model)
-	// fmt.Printf("AutoDetect: %v\n", autoDetect)
+	fmt.Printf("=== 文件上传调试信息 ===\n")
+	fmt.Printf("Action: %s\n", action)
+	fmt.Printf("TargetLanguage: %s\n", targetLanguage)
+	fmt.Printf("Model: %s\n", model)
+	fmt.Printf("AutoDetectStr: '%s'\n", autoDetectStr)
+	fmt.Printf("AutoDetect: %v\n", autoDetect)
 
 	// 获取上传的音频文件
 	file, _, err := r.FormFile("audio")
@@ -826,11 +1167,9 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	// fmt.Printf("接收到音频文件: %s, 大小: %d bytes\n", header.Filename, header.Size)
-
 	// 创建临时文件
 	tempDir := os.TempDir()
-	tempFile, err := os.CreateTemp(tempDir, "audio_*.mp3")
+	tempFile, err := os.CreateTemp(tempDir, "audio_*.wav")
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "创建临时文件失败"})
@@ -847,8 +1186,6 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tempFile.Close()
-
-	// fmt.Printf("音频文件已保存到: %s\n", tempFile.Name())
 
 	// 根据action处理请求
 	switch action {
@@ -902,7 +1239,7 @@ func handleAudioTranslation(w http.ResponseWriter, audioPath, targetLanguage, mo
 	}
 
 	// 执行TTS
-	audioURL, err := performTTS(translatedText)
+	audioURL, err := performTTS(translatedText, targetLanguage)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		// 检查是否是配额用完的错误
@@ -930,7 +1267,7 @@ func handleAudioTranslation(w http.ResponseWriter, audioPath, targetLanguage, mo
 		SourceLanguage: detectedLang,
 		TargetLanguage: targetLanguage,
 		Model:          model,
-		AudioURL:       audioURL,
+		AudioURL:       audioURL, // 保存实际的音频URL
 		CreatedAt:      time.Now(),
 		Type:           "voice",
 	}
@@ -952,8 +1289,6 @@ func performASRFromFile(filePath string) (string, error) {
 		return "", fmt.Errorf("未配置ALIYUN_API_KEY")
 	}
 
-	// fmt.Printf("从文件执行ASR: %s\n", filePath)
-
 	// 检查是否是微信云存储文件ID
 	if strings.Contains(filePath, "cloud://") {
 		// 处理微信云存储文件
@@ -968,7 +1303,7 @@ func performASRFromFile(filePath string) (string, error) {
 	if strings.HasPrefix(filePath, "http://tmp/") || strings.HasPrefix(filePath, "/tmp/") ||
 		strings.Contains(filePath, ".durationTime=") || strings.Contains(filePath, "wxfile://") {
 		// 这是微信开发者工具的临时文件路径
-		// fmt.Printf("检测到微信临时文件路径: %s\n", filePath)
+
 		// 对于微信开发者工具，我们无法直接访问这些文件
 		// 返回错误，让调用者知道需要使用文件上传
 		return "", fmt.Errorf("微信开发者工具文件路径不支持直接访问，请使用文件上传")
@@ -979,25 +1314,12 @@ func performASRFromFile(filePath string) (string, error) {
 		return performASRWithURL(filePath, apiKey)
 	}
 
-	// 其他情况，尝试使用实时ASR
-	if _, err := os.Stat(filePath); err == nil {
-		// fmt.Printf("尝试使用实时ASR处理文件: %s\n", filePath)
-		return performRealtimeASR(filePath)
-	}
+	return performRealtimeASR(filePath)
 
-	// 对于微信开发者工具的临时文件，即使文件不存在也尝试实时ASR
-	if strings.Contains(filePath, ".mp3") || strings.Contains(filePath, ".wav") || strings.Contains(filePath, ".m4a") {
-		// fmt.Printf("检测到音频文件路径，尝试使用实时ASR: %s\n", filePath)
-		return performRealtimeASR(filePath)
-	}
-
-	// fmt.Printf("不支持的文件路径格式: %s\n", filePath)
-	return "", fmt.Errorf("不支持的文件路径格式: %s", filePath)
 }
 
 // 使用URL执行ASR（重定向到实时ASR）
 func performASRWithURL(fileURL, apiKey string) (string, error) {
-	// fmt.Printf("使用URL执行ASR（重定向到实时ASR）: %s\n", fileURL)
 
 	// 对于URL，我们需要先下载文件到本地，然后使用实时ASR
 	tempFile, err := downloadFileToTemp(fileURL)
@@ -1022,7 +1344,7 @@ func downloadFileToTemp(url string) (string, error) {
 	}
 
 	// 创建临时文件
-	tempFile, err := os.CreateTemp("", "asr_audio_*.mp3")
+	tempFile, err := os.CreateTemp("", "asr_audio_*.wav")
 	if err != nil {
 		return "", err
 	}
@@ -1110,6 +1432,148 @@ func deleteTranslationRecord(recordID string) error {
 	return fmt.Errorf("记录不存在")
 }
 
+// 处理ASR请求
+func handleASR(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+
+	if r.Method == "OPTIONS" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	if r.Method != "POST" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "只支持POST请求"})
+		return
+	}
+
+	// 检查是否是文件上传请求
+	contentType := r.Header.Get("Content-Type")
+	if strings.Contains(contentType, "multipart/form-data") {
+		// 直接处理ASR文件上传，不需要action参数
+		handleASRFileUpload(w, r)
+		return
+	}
+
+	// 处理JSON请求
+	var request Request
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "请求格式错误"})
+		return
+	}
+
+	// 执行ASR识别
+	text, err := performASRFromFile(request.AudioURL)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "语音识别失败: " + err.Error()})
+		return
+	}
+
+	// 返回ASR结果
+	result := map[string]interface{}{
+		"text": text,
+	}
+
+	json.NewEncoder(w).Encode(Response{Success: true, Data: result})
+}
+
+// 处理ASR文件上传
+func handleASRFileUpload(w http.ResponseWriter, r *http.Request) {
+	// 解析multipart表单
+	err := r.ParseMultipartForm(32 << 20) // 32MB max
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "文件上传解析失败"})
+		return
+	}
+
+	// 获取表单数据（暂时不使用，但保留以备后用）
+	_ = r.FormValue("targetLanguage")
+
+	// 获取上传的音频文件
+	file, _, err := r.FormFile("audio")
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "获取音频文件失败"})
+		return
+	}
+	defer file.Close()
+
+	// 创建临时文件
+	tempDir := os.TempDir()
+	tempFile, err := os.CreateTemp(tempDir, "audio_*.wav")
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "创建临时文件失败"})
+		return
+	}
+	defer os.Remove(tempFile.Name()) // 处理完成后删除临时文件
+
+	// 复制文件内容到临时文件
+	_, err = io.Copy(tempFile, file)
+	if err != nil {
+		tempFile.Close()
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "保存音频文件失败"})
+		return
+	}
+	tempFile.Close()
+
+	// 执行ASR识别
+	text, err := performASRFromFile(tempFile.Name())
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "语音识别失败: " + err.Error()})
+		return
+	}
+
+	// 返回ASR结果
+	result := map[string]interface{}{
+		"text": text,
+	}
+
+	json.NewEncoder(w).Encode(Response{Success: true, Data: result})
+}
+
+// 处理音频文件请求
+func handleAudioFile(w http.ResponseWriter, r *http.Request) {
+	// 从URL中提取文件名
+	fileName := strings.TrimPrefix(r.URL.Path, "/audio/")
+	if fileName == "" {
+		http.Error(w, "文件名不能为空", http.StatusBadRequest)
+		return
+	}
+
+	// 查找文件路径
+	audioFilesMutex.RLock()
+	filePath, exists := audioFiles[fileName]
+	audioFilesMutex.RUnlock()
+
+	if !exists {
+		http.Error(w, "文件不存在", http.StatusNotFound)
+		return
+	}
+
+	// 设置响应头
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+
+	// 处理预检请求
+	if r.Method == "OPTIONS" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	// 提供文件
+	http.ServeFile(w, r, filePath)
+}
+
 func main() {
 	// 加载.env文件
 	loadEnvFile()
@@ -1119,14 +1583,13 @@ func main() {
 		port = "8081"
 	}
 
-	if os.Getenv("TRANSLATION_MODEL") == "" {
-		os.Setenv("TRANSLATION_MODEL", "tongyi")
-	}
+	// http.HandleFunc("/asr/stream", handleASRStream)
+	http.Handle("/metrics", promhttp.Handler())
 
-	// fmt.Printf("智能语音翻译服务启动在端口 %s\n", port)
-	// fmt.Printf("当前翻译模型: %s\n", os.Getenv("TRANSLATION_MODEL"))
-	// fmt.Printf("支持语言: 中文(zh)、英语(en)、日语(ja)、韩语(ko)\n")
-
+	http.HandleFunc("/asr", handleASR) // 添加ASR路由
+	http.HandleFunc("/tts", handleTTSStream)
+	http.HandleFunc("/audio/", handleAudioFile)
+	http.HandleFunc("/ws/asr", handleStreamingASR)
 	http.HandleFunc("/", handleRequest)
 	log.Fatal(http.ListenAndServe(":"+port, nil))
 }
@@ -1135,7 +1598,7 @@ func main() {
 func loadEnvFile() {
 	content, err := ioutil.ReadFile(".env")
 	if err != nil {
-		// fmt.Printf("警告: 无法读取.env文件: %v\n", err)
+
 		return
 	}
 
