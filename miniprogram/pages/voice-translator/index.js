@@ -60,7 +60,9 @@ Page({
     continuousMode: false,
     autoStartNext: false,
     hasDetectedSound: false,  // 新增：是否检测到声音
-    recordingStartTime: 0  // 新增：录音开始时间
+    recordingStartTime: 0,  // 新增：录音开始时间
+    // 新增：播放完成后立即开始下一句录音
+    autoStartAfterPlay: true
   },
 
   onLoad() {
@@ -209,16 +211,21 @@ Page({
       // console.log('音频播放结束')
       this.setData({ isPlaying: false })
       
-      // 连续模式下，播放完成后自动开始下一句录音
+      // 连续模式下，根据配置决定是否立即开始下一句录音
       if (this.data.continuousMode && !this.data.autoStartNext) {
-        // console.log('连续模式：播放完成，自动开始下一句录音')
-        this.setData({ autoStartNext: true })
-        // 延迟1秒后开始下一句录音，给用户反应时间
-        setTimeout(() => {
-          if (this.data.continuousMode && this.data.autoStartNext) {
-            this.startRecording()
-          }
-        }, 1000)
+        if (this.data.autoStartAfterPlay) {
+          // console.log('连续模式：播放完成，立即开始下一句录音')
+          this.setData({ autoStartNext: true })
+          // 立即开始下一句录音
+          this.startRecording()
+        } else {
+          // console.log('连续模式：播放完成，等待用户手动开始下一句录音')
+          wx.showToast({
+            title: '播放完成，点击录音按钮继续',
+            icon: 'success',
+            duration: 2000
+          })
+        }
       } else {
         // 非连续模式，显示提示
         wx.showToast({
@@ -450,17 +457,12 @@ Page({
             this.autoPlayTranslation(result.data.translatedText, result.data.audioUrl)
           }
           
-          // 连续模式下，识别完成后自动开始下一句录音
+          // 连续模式下，识别完成后不立即开始下一句录音
+          // 等待播放完成后在onEnded回调中开始下一句录音
           if (this.data.continuousMode && !this.data.autoStartNext) {
-            // console.log('连续模式：识别完成，准备开始下一句录音')
+            // console.log('连续模式：识别完成，等待播放完成后开始下一句录音')
             this.setData({ autoStartNext: true })
-            // 延迟2秒后开始下一句录音，给用户查看结果的时间
-            setTimeout(() => {
-              if (this.data.continuousMode && this.data.autoStartNext) {
-                // console.log('连续模式：开始下一句录音')
-                this.startRecording()
-              }
-            }, 2000)
+            // 不在这里开始录音，而是在播放完成后开始
           }
         } else {
           // 如果没有翻译结果，手动调用翻译
@@ -489,11 +491,12 @@ Page({
         if (this.data.continuousMode && !this.data.autoStartNext) {
           // console.log('连续模式：识别失败，准备开始下一句录音')
           this.setData({ autoStartNext: true })
+          // 识别失败时延迟3秒，给用户更多时间处理
           setTimeout(() => {
             if (this.data.continuousMode && this.data.autoStartNext) {
               this.startRecording()
             }
-          }, 2000)
+          }, 3000)
         }
       }
     } else {
@@ -507,11 +510,12 @@ Page({
       if (this.data.continuousMode && !this.data.autoStartNext) {
         // console.log('连续模式：识别失败，准备开始下一句录音')
         this.setData({ autoStartNext: true })
+        // 识别失败时延迟3秒，给用户更多时间处理
         setTimeout(() => {
           if (this.data.continuousMode && this.data.autoStartNext) {
             this.startRecording()
           }
-        }, 2000)
+        }, 3000)
       }
     }
   },
@@ -697,6 +701,18 @@ Page({
   onModelChange(e) {
     this.setData({
       selectedModel: e.detail.value
+    })
+  },
+
+  // 自动开始下一句录音开关变化
+  onAutoStartChange(e) {
+    this.setData({
+      autoStartAfterPlay: e.detail.value
+    })
+    wx.showToast({
+      title: e.detail.value ? '已开启自动开始' : '已关闭自动开始',
+      icon: 'success',
+      duration: 1500
     })
   },
 
