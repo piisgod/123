@@ -96,13 +96,7 @@
     <!-- 模型提示 -->
     <view class="model-hint">{{models[selectedModel].hint}}</view>
     
-    <!-- 连续录音设置 -->
-    <view class="settings-row" wx:if="{{continuousMode}}">
-      <view class="setting-item">
-        <text class="setting-label">播放完成后立即开始下一句</text>
-        <switch checked="{{autoStartAfterPlay}}" bindchange="onAutoStartChange" color="#007AFF" />
-      </view>
-    </view>
+
   </view>
 
   <!-- 翻译结果卡片 -->

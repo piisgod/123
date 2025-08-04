@@ -1,0 +1,353 @@
+/* pages/favorites/index.wxss */
+page {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.container {
+  padding: 20rpx 32rpx;
+  background-color: #f5f7fa;
+  min-height: 100vh;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+/* 页面标题 */
+.header {
+  text-align: center;
+  margin-bottom: 30rpx;
+  padding: 20rpx 0;
+}
+
+.title {
+  display: block;
+  font-size: 44rpx;
+  font-weight: bold;
+  color: #333;
+  margin-bottom: 20rpx;
+  text-align: center;
+}
+
+.subtitle {
+  display: block;
+  font-size: 28rpx;
+  color: #666;
+}
+
+/* 常用语列表 */
+.favorites-list {
+  margin-bottom: 20rpx;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.favorite-item {
+  background: white;
+  border-radius: 16rpx;
+  padding: 24rpx 24rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+}
+
+/* 记录头部 */
+.record-header {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  margin-bottom: 20rpx;
+  padding-bottom: 16rpx;
+  border-bottom: 1rpx solid #f0f0f0;
+  min-height: 36rpx;
+}
+
+.record-info {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  min-height: 36rpx;
+}
+
+.record-type {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-height: 36rpx;
+}
+
+.type-icon {
+  font-size: 24rpx;
+}
+
+.type-text {
+  font-size: 24rpx;
+  color: #666;
+}
+
+.record-time {
+  font-size: 22rpx;
+  color: #999;
+}
+
+/* 按钮样式 */
+.action-btn {
+  background: none;
+  border: none;
+  padding: 4rpx;
+  border-radius: 6rpx;
+  width: 36rpx;
+  height: 36rpx;
+  line-height: 1;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.delete-btn {
+  color: #ff4757;
+  width: 36rpx;
+  height: 36rpx;
+  margin-right: 0;
+  position: relative;
+  right: 0;
+}
+
+.action-icon {
+  font-size: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 文本区域 */
+.text-section {
+  margin-bottom: 20rpx;
+}
+
+.text-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12rpx;
+  flex-direction: row;
+  writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  direction: ltr;
+  min-height: 48rpx;
+}
+
+.text-label {
+  font-size: 26rpx;
+  font-weight: 500;
+  color: #333;
+  display: inline-block;
+  writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  direction: ltr;
+  unicode-bidi: normal;
+  transform: none;
+  text-transform: none;
+  white-space: nowrap;
+  overflow: hidden;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: left;
+}
+
+.text-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 180rpx;
+  position: relative;
+  gap: 0;
+}
+
+.copy-btn, .play-btn {
+  background: none;
+  border: none;
+  padding: 8rpx;
+  border-radius: 8rpx;
+  min-width: auto;
+  line-height: 1;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.copy-btn {
+  color: #667eea;
+}
+
+.play-btn {
+  color: #2ed573;
+}
+
+.copy-icon, .play-icon {
+  font-size: 24rpx;
+}
+
+.text-content {
+  background: #f8f9fa;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  border-left: 4rpx solid #667eea;
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+}
+
+.text-text {
+  font-size: 28rpx;
+  color: #333;
+  line-height: 1.6;
+  word-wrap: break-word;
+  word-break: break-all;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  writing-mode: horizontal-tb;
+  text-orientation: mixed;
+  direction: ltr;
+  letter-spacing: normal;
+  word-spacing: normal;
+}
+
+/* 模型信息 */
+.model-info {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #f0f0f0;
+}
+
+.model-label {
+  font-size: 22rpx;
+  color: #666;
+}
+
+.model-value {
+  font-size: 22rpx;
+  color: #333;
+  font-weight: 500;
+}
+
+/* 空状态 */
+.empty-state {
+  text-align: center;
+  padding: 100rpx 40rpx;
+}
+
+.empty-icon {
+  font-size: 120rpx;
+  margin-bottom: 30rpx;
+  opacity: 0.8;
+  color: #ffa502;
+}
+
+.empty-title {
+  font-size: 32rpx;
+  color: #333;
+  margin-bottom: 16rpx;
+}
+
+.empty-desc {
+  font-size: 28rpx;
+  color: #666;
+  margin-bottom: 40rpx;
+  line-height: 1.5;
+}
+
+.empty-btn {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  border-radius: 50rpx;
+  padding: 20rpx 40rpx;
+  font-size: 28rpx;
+  font-weight: 500;
+}
+
+/* 加载状态 */
+.loading-state {
+  text-align: center;
+  padding: 60rpx 40rpx;
+}
+
+.loading-icon {
+  font-size: 60rpx;
+  margin-bottom: 20rpx;
+  animation: spin 1s linear infinite;
+}
+
+.loading-text {
+  font-size: 28rpx;
+  color: #666;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* 响应式设计 */
+@media (max-width: 750rpx) {
+  .container {
+    padding: 16rpx 20rpx;
+  }
+  
+  .favorite-item {
+    padding: 20rpx 20rpx;
+  }
+  
+  .text-content {
+    padding: 16rpx 16rpx;
+  }
+  
+  .text-text {
+    font-size: 26rpx;
+  }
+  
+  .title {
+    font-size: 32rpx;
+  }
+  
+  .subtitle {
+    font-size: 24rpx;
+  }
+}
+
+/* 超小屏幕适配 */
+@media (max-width: 600rpx) {
+  .container {
+    padding: 12rpx 16rpx;
+  }
+  
+  .favorite-item {
+    padding: 16rpx 16rpx;
+  }
+  
+  .text-content {
+    padding: 12rpx 16rpx;
+  }
+  
+  .text-text {
+    font-size: 24rpx;
+  }
+  
+  .title {
+    font-size: 32rpx;
+  }
+  
+  .subtitle {
+    font-size: 24rpx;
+  }
+} 

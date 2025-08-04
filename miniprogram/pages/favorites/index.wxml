@@ -1,0 +1,83 @@
+<!--pages/favorites/index.wxml-->
+<view class="container" style="width: 100%; box-sizing: border-box;">
+  <!-- 页面标题 -->
+  <view class="header">
+    <text class="title">常用语</text>
+    <text class="subtitle">您收藏的翻译记录</text>
+  </view>
+
+  <!-- 常用语列表 -->
+  <view class="favorites-list" wx:if="{{favorites.length > 0}}" style="width: 100%; box-sizing: border-box;">
+    <view class="favorite-item" wx:for="{{favorites}}" wx:key="id">
+      <!-- 记录头部 -->
+      <view class="record-header">
+        <view class="record-info">
+          <view class="record-type">
+            <text class="type-icon">{{item.type === 'voice' ? '🎤' : '📝'}}</text>
+            <text class="type-text">{{item.type === 'voice' ? '语音翻译' : '文本翻译'}}</text>
+          </view>
+          <view class="record-time">{{formatTime(item.createdAt)}}</view>
+        </view>
+      </view>
+
+      <!-- 原文 -->
+      <view class="text-section">
+        <view class="text-header">
+          <text class="text-label">原文</text>
+          <view class="text-actions">
+            <button class="copy-btn" bindtap="copyText" data-text="{{item.originalText}}">
+              <text class="copy-icon">📋</text>
+            </button>
+            <button class="action-btn delete-btn" 
+                    bindtap="removeFromFavorites" 
+                    data-id="{{item.id}}" 
+                    data-index="{{index}}">
+              <text class="action-icon">🗑️</text>
+            </button>
+          </view>
+        </view>
+        <view class="text-content">
+          <text class="text-text">{{item.originalText}}</text>
+        </view>
+      </view>
+
+      <!-- 译文 -->
+      <view class="text-section">
+        <view class="text-header">
+          <text class="text-label">译文</text>
+          <view class="text-actions">
+            <button class="copy-btn" bindtap="copyText" data-text="{{item.translatedText}}">
+              <text class="copy-icon">📋</text>
+            </button>
+            <button class="play-btn" bindtap="playAudio" data-url="{{item.audioUrl}}" wx:if="{{item.audioUrl}}">
+              <text class="play-icon">🔊</text>
+            </button>
+          </view>
+        </view>
+        <view class="text-content">
+          <text class="text-text">{{item.translatedText}}</text>
+        </view>
+      </view>
+
+      <!-- 模型信息 -->
+      <view class="model-info">
+        <text class="model-label">使用模型：</text>
+        <text class="model-value">{{item.model}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 空状态 -->
+  <view class="empty-state" wx:if="{{favorites.length === 0 && !loading}}">
+    <view class="empty-icon">⭐</view>
+    <view class="empty-title">暂无常用语</view>
+    <view class="empty-desc">在历史记录中收藏翻译内容，将显示在这里</view>
+    <button class="empty-btn" bindtap="goToHistory">查看历史记录</button>
+  </view>
+
+  <!-- 加载状态 -->
+  <view class="loading-state" wx:if="{{loading}}">
+    <view class="loading-icon">⏳</view>
+    <text class="loading-text">加载中...</text>
+  </view>
+</view> 

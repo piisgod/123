@@ -1,0 +1,660 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+var db *sql.DB
+
+// 初始化数据库
+func initDatabase() error {
+	// 确保数据目录存在
+	dataDir := "./data"
+	if err := os.MkdirAll(dataDir, 0755); err != nil {
+		return fmt.Errorf("创建数据目录失败: %v", err)
+	}
+
+	// 连接数据库
+	dbPath := filepath.Join(dataDir, "translations.db")
+	var err error
+	db, err = sql.Open("sqlite3", dbPath)
+	if err != nil {
+		return fmt.Errorf("连接数据库失败: %v", err)
+	}
+
+	// 测试连接
+	if err := db.Ping(); err != nil {
+		return fmt.Errorf("数据库连接测试失败: %v", err)
+	}
+
+	// 创建表
+	if err := createTables(); err != nil {
+		return fmt.Errorf("创建表失败: %v", err)
+	}
+
+	log.Printf("数据库初始化成功: %s", dbPath)
+	return nil
+}
+
+// 创建数据库表
+func createTables() error {
+	// 翻译记录表
+	createTranslationRecordsTable := `
+	CREATE TABLE IF NOT EXISTS translation_records (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		original_text TEXT NOT NULL,
+		translated_text TEXT NOT NULL,
+		source_language TEXT NOT NULL,
+		target_language TEXT NOT NULL,
+		model TEXT,
+		audio_url TEXT,
+		type TEXT DEFAULT 'text',
+		is_favorite INTEGER DEFAULT 0,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`
+
+	// 用户表
+	createUsersTable := `
+	CREATE TABLE IF NOT EXISTS users (
+		id TEXT PRIMARY KEY,
+		openid TEXT NOT NULL UNIQUE,
+		nickname TEXT NOT NULL,
+		avatar_url TEXT,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`
+
+	// 收藏记录表
+	createFavoritesTable := `
+	CREATE TABLE IF NOT EXISTS favorites (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		record_id TEXT NOT NULL,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`
+
+	// 系统配置表
+	createSystemConfigsTable := `
+	CREATE TABLE IF NOT EXISTS system_configs (
+		id TEXT PRIMARY KEY,
+		config_key TEXT NOT NULL UNIQUE,
+		config_value TEXT NOT NULL,
+		description TEXT,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`
+
+	// 统计信息表
+	createStatisticsTable := `
+	CREATE TABLE IF NOT EXISTS statistics (
+		id TEXT PRIMARY KEY,
+		date TEXT NOT NULL,
+		total_translations INTEGER DEFAULT 0,
+		voice_translations INTEGER DEFAULT 0,
+		text_translations INTEGER DEFAULT 0,
+		unique_users INTEGER DEFAULT 0,
+		created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	)`
+
+	// 创建索引
+	createIndexes := []string{
+		`CREATE INDEX IF NOT EXISTS idx_translation_records_created_at ON translation_records(created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_translation_records_is_favorite ON translation_records(is_favorite)`,
+		`CREATE INDEX IF NOT EXISTS idx_translation_records_type ON translation_records(type)`,
+		`CREATE INDEX IF NOT EXISTS idx_translation_records_languages ON translation_records(source_language, target_language)`,
+		`CREATE INDEX IF NOT EXISTS idx_translation_records_composite ON translation_records(is_favorite DESC, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_users_openid ON users(openid)`,
+		`CREATE INDEX IF NOT EXISTS idx_favorites_user_record ON favorites(user_id, record_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_statistics_date ON statistics(date)`,
+	}
+
+	// 执行创建表语句
+	if _, err := db.Exec(createTranslationRecordsTable); err != nil {
+		return fmt.Errorf("创建translation_records表失败: %v", err)
+	}
+	if _, err := db.Exec(createUsersTable); err != nil {
+		return fmt.Errorf("创建users表失败: %v", err)
+	}
+	if _, err := db.Exec(createFavoritesTable); err != nil {
+		return fmt.Errorf("创建favorites表失败: %v", err)
+	}
+	if _, err := db.Exec(createSystemConfigsTable); err != nil {
+		return fmt.Errorf("创建system_configs表失败: %v", err)
+	}
+	if _, err := db.Exec(createStatisticsTable); err != nil {
+		return fmt.Errorf("创建statistics表失败: %v", err)
+	}
+
+	// 执行创建索引语句
+	for i, createIndex := range createIndexes {
+		if _, err := db.Exec(createIndex); err != nil {
+			return fmt.Errorf("创建索引%d失败: %v", i+1, err)
+		}
+	}
+
+	log.Println("数据库表创建成功")
+	return nil
+}
+
+// 用户相关结构体
+type User struct {
+	ID        string    `json:"id"`
+	OpenID    string    `json:"openid"`
+	Nickname  string    `json:"nickname"`
+	AvatarURL string    `json:"avatar_url"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// 收藏记录结构体
+type Favorite struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	RecordID  string    `json:"record_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// 系统配置结构体
+type SystemConfig struct {
+	ID          string    `json:"id"`
+	ConfigKey   string    `json:"config_key"`
+	ConfigValue string    `json:"config_value"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// 统计信息结构体
+type Statistics struct {
+	ID                string    `json:"id"`
+	Date              string    `json:"date"`
+	TotalTranslations int       `json:"total_translations"`
+	VoiceTranslations int       `json:"voice_translations"`
+	TextTranslations  int       `json:"text_translations"`
+	UniqueUsers       int       `json:"unique_users"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
+// 创建或获取用户
+func createOrGetUser(openid, nickname, avatarURL string) (*User, error) {
+	// 先尝试查找现有用户
+	var user User
+	query := `SELECT id, openid, nickname, avatar_url, created_at, updated_at 
+			  FROM users WHERE openid = ?`
+
+	err := db.QueryRow(query, openid).Scan(
+		&user.ID, &user.OpenID, &user.Nickname, &user.AvatarURL,
+		&user.CreatedAt, &user.UpdatedAt)
+
+	if err == sql.ErrNoRows {
+		// 用户不存在，创建新用户
+		userID := generateUserID()
+		insertQuery := `INSERT INTO users (id, openid, nickname, avatar_url, created_at, updated_at) 
+					   VALUES (?, ?, ?, ?, ?, ?)`
+
+		_, err = db.Exec(insertQuery, userID, openid, nickname, avatarURL, time.Now(), time.Now())
+		if err != nil {
+			return nil, fmt.Errorf("创建用户失败: %v", err)
+		}
+
+		user = User{
+			ID:        userID,
+			OpenID:    openid,
+			Nickname:  nickname,
+			AvatarURL: avatarURL,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		}
+	} else if err != nil {
+		return nil, fmt.Errorf("查询用户失败: %v", err)
+	}
+
+	return &user, nil
+}
+
+// 生成用户ID
+func generateUserID() string {
+	return fmt.Sprintf("user_%d", time.Now().UnixNano())
+}
+
+// 保存翻译记录到数据库（支持多用户）
+func saveTranslationRecordToDB(record TranslationRecord, userID string) error {
+	query := `
+	INSERT INTO translation_records (
+		id, user_id, original_text, translated_text, source_language, target_language,
+		model, audio_url, type, is_favorite, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	isFavorite := 0
+	if record.IsFavorite {
+		isFavorite = 1
+	}
+
+	_, err := db.Exec(query,
+		record.ID,
+		userID,
+		record.OriginalText,
+		record.TranslatedText,
+		record.SourceLanguage,
+		record.TargetLanguage,
+		record.Model,
+		record.AudioURL,
+		record.Type,
+		isFavorite,
+		record.CreatedAt,
+		time.Now(),
+	)
+
+	if err != nil {
+		return fmt.Errorf("保存翻译记录失败: %v", err)
+	}
+
+	return nil
+}
+
+// 从数据库获取用户的翻译历史记录
+func getTranslationHistoryFromDB(userID string, page, pageSize int) ([]TranslationRecord, int, error) {
+	// 获取用户的总记录数
+	var total int
+	countQuery := `SELECT COUNT(*) FROM translation_records WHERE user_id = ?`
+	err := db.QueryRow(countQuery, userID).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("获取用户记录总数失败: %v", err)
+	}
+
+	// 计算分页
+	offset := (page - 1) * pageSize
+	limit := pageSize
+
+	// 查询记录（包含收藏状态）
+	query := `
+	SELECT tr.id, tr.user_id, tr.original_text, tr.translated_text, tr.source_language, tr.target_language,
+		   tr.model, tr.audio_url, tr.type, 
+		   CASE WHEN f.record_id IS NOT NULL THEN 1 ELSE 0 END as is_favorite,
+		   tr.created_at, tr.updated_at
+	FROM translation_records tr
+	LEFT JOIN favorites f ON tr.id = f.record_id AND f.user_id = ?
+	WHERE tr.user_id = ?
+	ORDER BY tr.created_at DESC
+	LIMIT ? OFFSET ?`
+
+	rows, err := db.Query(query, userID, userID, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("查询用户翻译记录失败: %v", err)
+	}
+	defer rows.Close()
+
+	var records []TranslationRecord
+	for rows.Next() {
+		var record TranslationRecord
+		var userID string // 添加userID变量
+		var isFavorite int
+		var createdAt, updatedAt string
+
+		err := rows.Scan(
+			&record.ID,
+			&userID, // 正确扫描user_id
+			&record.OriginalText,
+			&record.TranslatedText,
+			&record.SourceLanguage,
+			&record.TargetLanguage,
+			&record.Model,
+			&record.AudioURL,
+			&record.Type,
+			&isFavorite,
+			&createdAt,
+			&updatedAt,
+		)
+		if err != nil {
+			return nil, 0, fmt.Errorf("扫描记录失败: %v", err)
+		}
+
+		// 转换收藏状态
+		record.IsFavorite = isFavorite == 1
+
+		// 解析时间
+		if record.CreatedAt, err = time.Parse("2006-01-02 15:04:05", createdAt); err != nil {
+			log.Printf("解析创建时间失败: %v", err)
+			record.CreatedAt = time.Now()
+		}
+
+		records = append(records, record)
+	}
+
+	return records, total, nil
+}
+
+// 从数据库删除用户的翻译记录
+func deleteTranslationRecordFromDB(recordID, userID string) error {
+	query := `DELETE FROM translation_records WHERE id = ? AND user_id = ?`
+	result, err := db.Exec(query, recordID, userID)
+	if err != nil {
+		return fmt.Errorf("删除翻译记录失败: %v", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("获取影响行数失败: %v", err)
+	}
+
+	if rowsAffected == 0 {
+		return fmt.Errorf("记录不存在或无权限删除")
+	}
+
+	return nil
+}
+
+// 切换用户的收藏状态
+func toggleFavoriteRecordInDB(recordID, userID string, isFavorite bool) error {
+	if isFavorite {
+		// 添加到收藏
+		query := `INSERT INTO favorites (id, user_id, record_id, created_at) VALUES (?, ?, ?, ?)`
+		favoriteID := fmt.Sprintf("favorite_%s_%s", userID, recordID)
+		_, err := db.Exec(query, favoriteID, userID, recordID, time.Now())
+		if err != nil {
+			return fmt.Errorf("添加到收藏失败: %v", err)
+		}
+	} else {
+		// 从收藏中移除
+		query := `DELETE FROM favorites WHERE user_id = ? AND record_id = ?`
+		result, err := db.Exec(query, userID, recordID)
+		if err != nil {
+			return fmt.Errorf("从收藏中移除失败: %v", err)
+		}
+
+		rowsAffected, err := result.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("获取影响行数失败: %v", err)
+		}
+
+		if rowsAffected == 0 {
+			return fmt.Errorf("收藏记录不存在")
+		}
+	}
+
+	return nil
+}
+
+// 从数据库获取用户的所有收藏记录
+func getFavoriteRecordsFromDB(userID string) ([]TranslationRecord, error) {
+	query := `
+	SELECT tr.id, tr.user_id, tr.original_text, tr.translated_text, 
+		   tr.source_language, tr.target_language, tr.model, tr.audio_url, 
+		   tr.type, tr.created_at, tr.updated_at
+	FROM translation_records tr
+	INNER JOIN favorites f ON tr.id = f.record_id
+	WHERE f.user_id = ?
+	ORDER BY tr.created_at DESC`
+
+	rows, err := db.Query(query, userID)
+	if err != nil {
+		return nil, fmt.Errorf("查询用户收藏记录失败: %v", err)
+	}
+	defer rows.Close()
+
+	var records []TranslationRecord
+	for rows.Next() {
+		var record TranslationRecord
+		var createdAt, updatedAt string
+
+		err := rows.Scan(
+			&record.ID,
+			&record.SourceLanguage, // 临时使用这个字段存储user_id
+			&record.OriginalText,
+			&record.TranslatedText,
+			&record.SourceLanguage,
+			&record.TargetLanguage,
+			&record.Model,
+			&record.AudioURL,
+			&record.Type,
+			&createdAt,
+			&updatedAt,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("扫描收藏记录失败: %v", err)
+		}
+
+		// 设置收藏状态
+		record.IsFavorite = true
+
+		// 解析时间
+		if record.CreatedAt, err = time.Parse("2006-01-02 15:04:05", createdAt); err != nil {
+			log.Printf("解析创建时间失败: %v", err)
+			record.CreatedAt = time.Now()
+		}
+
+		records = append(records, record)
+	}
+
+	return records, nil
+}
+
+// 搜索用户的翻译记录
+func searchTranslationRecordsFromDB(userID, keyword string, page, pageSize int) ([]TranslationRecord, int, error) {
+	// 获取用户搜索结果总数
+	var total int
+	countQuery := `
+	SELECT COUNT(*) FROM translation_records 
+	WHERE user_id = ? AND (original_text LIKE ? OR translated_text LIKE ?)`
+
+	searchPattern := "%" + keyword + "%"
+	err := db.QueryRow(countQuery, userID, searchPattern, searchPattern).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("获取用户搜索结果总数失败: %v", err)
+	}
+
+	// 计算分页
+	offset := (page - 1) * pageSize
+	limit := pageSize
+
+	// 查询记录
+	query := `
+	SELECT id, user_id, original_text, translated_text, source_language, target_language,
+		   model, audio_url, type, is_favorite, created_at, updated_at
+	FROM translation_records
+	WHERE user_id = ? AND (original_text LIKE ? OR translated_text LIKE ?)
+	ORDER BY created_at DESC
+	LIMIT ? OFFSET ?`
+
+	rows, err := db.Query(query, userID, searchPattern, searchPattern, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("搜索用户翻译记录失败: %v", err)
+	}
+	defer rows.Close()
+
+	var records []TranslationRecord
+	for rows.Next() {
+		var record TranslationRecord
+		var isFavorite int
+		var createdAt, updatedAt string
+
+		err := rows.Scan(
+			&record.ID,
+			&record.SourceLanguage, // 临时使用这个字段存储user_id
+			&record.OriginalText,
+			&record.TranslatedText,
+			&record.SourceLanguage,
+			&record.TargetLanguage,
+			&record.Model,
+			&record.AudioURL,
+			&record.Type,
+			&isFavorite,
+			&createdAt,
+			&updatedAt,
+		)
+		if err != nil {
+			return nil, 0, fmt.Errorf("扫描搜索结果失败: %v", err)
+		}
+
+		// 转换收藏状态
+		record.IsFavorite = isFavorite == 1
+
+		// 解析时间
+		if record.CreatedAt, err = time.Parse("2006-01-02 15:04:05", createdAt); err != nil {
+			log.Printf("解析创建时间失败: %v", err)
+			record.CreatedAt = time.Now()
+		}
+
+		records = append(records, record)
+	}
+
+	return records, total, nil
+}
+
+// 获取系统配置
+func getSystemConfig(key string) (string, error) {
+	var value string
+	query := `SELECT config_value FROM system_configs WHERE config_key = ?`
+	err := db.QueryRow(query, key).Scan(&value)
+	if err != nil {
+		return "", fmt.Errorf("获取系统配置失败: %v", err)
+	}
+	return value, nil
+}
+
+// 设置系统配置
+func setSystemConfig(key, value, description string) error {
+	query := `INSERT OR REPLACE INTO system_configs (id, config_key, config_value, description, updated_at) 
+			  VALUES (?, ?, ?, ?, ?)`
+	configID := fmt.Sprintf("config_%s", key)
+	_, err := db.Exec(query, configID, key, value, description, time.Now())
+	if err != nil {
+		return fmt.Errorf("设置系统配置失败: %v", err)
+	}
+	return nil
+}
+
+// 获取用户统计信息
+func getUserStats(userID string) (map[string]interface{}, error) {
+	stats := make(map[string]interface{})
+
+	// 用户总记录数
+	var totalRecords int
+	err := db.QueryRow("SELECT COUNT(*) FROM translation_records WHERE user_id = ?", userID).Scan(&totalRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取用户总记录数失败: %v", err)
+	}
+	stats["total_records"] = totalRecords
+
+	// 用户收藏记录数
+	var favoriteRecords int
+	err = db.QueryRow("SELECT COUNT(*) FROM favorites WHERE user_id = ?", userID).Scan(&favoriteRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取用户收藏记录数失败: %v", err)
+	}
+	stats["favorite_records"] = favoriteRecords
+
+	// 用户语音记录数
+	var voiceRecords int
+	err = db.QueryRow("SELECT COUNT(*) FROM translation_records WHERE user_id = ? AND type = 'voice'", userID).Scan(&voiceRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取用户语音记录数失败: %v", err)
+	}
+	stats["voice_records"] = voiceRecords
+
+	// 用户文本记录数
+	var textRecords int
+	err = db.QueryRow("SELECT COUNT(*) FROM translation_records WHERE user_id = ? AND type = 'text'", userID).Scan(&textRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取用户文本记录数失败: %v", err)
+	}
+	stats["text_records"] = textRecords
+
+	// 用户最近7天记录数
+	var recentRecords int
+	err = db.QueryRow("SELECT COUNT(*) FROM translation_records WHERE user_id = ? AND created_at >= datetime('now', '-7 days')", userID).Scan(&recentRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取用户最近7天记录数失败: %v", err)
+	}
+	stats["recent_records"] = recentRecords
+
+	return stats, nil
+}
+
+// 获取数据库统计信息
+func getDatabaseStats() (map[string]interface{}, error) {
+	stats := make(map[string]interface{})
+
+	// 总记录数
+	var totalRecords int
+	err := db.QueryRow("SELECT COUNT(*) FROM translation_records").Scan(&totalRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取总记录数失败: %v", err)
+	}
+	stats["total_records"] = totalRecords
+
+	// 收藏记录数
+	var favoriteRecords int
+	err = db.QueryRow("SELECT COUNT(*) FROM translation_records WHERE is_favorite = 1").Scan(&favoriteRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取收藏记录数失败: %v", err)
+	}
+	stats["favorite_records"] = favoriteRecords
+
+	// 语音记录数
+	var voiceRecords int
+	err = db.QueryRow("SELECT COUNT(*) FROM translation_records WHERE type = 'voice'").Scan(&voiceRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取语音记录数失败: %v", err)
+	}
+	stats["voice_records"] = voiceRecords
+
+	// 文本记录数
+	var textRecords int
+	err = db.QueryRow("SELECT COUNT(*) FROM translation_records WHERE type = 'text'").Scan(&textRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取文本记录数失败: %v", err)
+	}
+	stats["text_records"] = textRecords
+
+	// 最近7天记录数
+	var recentRecords int
+	err = db.QueryRow("SELECT COUNT(*) FROM translation_records WHERE created_at >= datetime('now', '-7 days')").Scan(&recentRecords)
+	if err != nil {
+		return nil, fmt.Errorf("获取最近7天记录数失败: %v", err)
+	}
+	stats["recent_records"] = recentRecords
+
+	return stats, nil
+}
+
+// 清理旧记录（保留最近N条）
+func cleanupOldRecords(keepCount int) error {
+	query := `
+	DELETE FROM translation_records 
+	WHERE id NOT IN (
+		SELECT id FROM translation_records 
+		ORDER BY created_at DESC 
+		LIMIT ?
+	)`
+
+	result, err := db.Exec(query, keepCount)
+	if err != nil {
+		return fmt.Errorf("清理旧记录失败: %v", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("获取影响行数失败: %v", err)
+	}
+
+	log.Printf("清理了 %d 条旧记录", rowsAffected)
+	return nil
+}
+
+// 关闭数据库连接
+func closeDatabase() error {
+	if db != nil {
+		return db.Close()
+	}
+	return nil
+}

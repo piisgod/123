@@ -9,7 +9,7 @@ const GO_SERVICE_CONFIG = {
   local: 'http://localhost:8081',
   // 真机调试环境（需要使用局域网IP）
   // device: 'http://10.30.13.112:8081',
-  device: 'http://10.30.37.166:8081',
+  	  device: 'http://10.30.25.101:8081',
   // 生产环境（需要替换为你的服务器地址）
   production: 'https://api.example.com'
 }
@@ -62,11 +62,14 @@ Page({
     hasDetectedSound: false,  // 新增：是否检测到声音
     recordingStartTime: 0,  // 新增：录音开始时间
     // 新增：播放完成后立即开始下一句录音
-    autoStartAfterPlay: true
+    autoStartAfterPlay: true,
+    // 添加固定的用户ID - 使用本地存储保持一致性
+    userId: ''
   },
 
   onLoad() {
     // console.log('页面加载')
+    this.initUserId()
     this.initAudio()
     this.preloadCommonTranslations()
   },
@@ -83,6 +86,18 @@ Page({
     if (this.data.silenceTimer) {
       clearTimeout(this.data.silenceTimer)
     }
+  },
+
+  // 初始化用户ID
+  initUserId() {
+    // 从本地存储获取用户ID，如果没有则生成新的
+    let userId = wx.getStorageSync('voice_translator_user_id')
+    if (!userId) {
+      userId = 'user_openid_' + Math.floor(Math.random() * 1000000)
+      wx.setStorageSync('voice_translator_user_id', userId)
+    }
+    this.setData({ userId: userId })
+    console.log('语音翻译页面用户ID:', userId)
   },
 
   // 初始化音频组件
@@ -136,9 +151,10 @@ Page({
         })
         
         // 连续模式下，如果没有检测到声音，延迟后重新开始录音
-        if (this.data.continuousMode) {
+        // 但不要在播放过程中重新开始录音
+        if (this.data.continuousMode && !this.data.isPlaying) {
           setTimeout(() => {
-            if (this.data.continuousMode) {
+            if (this.data.continuousMode && !this.data.isPlaying) {
               // console.log('连续模式：重新开始录音')
               this.startRecording()
             }
@@ -168,7 +184,7 @@ Page({
       const volume = this.calculateVolume(frameBuffer)
       
       // 检测是否有声音
-      if (volume > -35.0) {
+      if (volume > -28.0) {
         // console.log('检测到声音，音量:', volume.toFixed(2), 'dB')
         
         // 标记已检测到声音
@@ -212,14 +228,15 @@ Page({
       this.setData({ isPlaying: false })
       
       // 连续模式下，根据配置决定是否立即开始下一句录音
-      if (this.data.continuousMode && !this.data.autoStartNext) {
+      if (this.data.continuousMode && this.data.autoStartNext) {
         if (this.data.autoStartAfterPlay) {
           // console.log('连续模式：播放完成，立即开始下一句录音')
-          this.setData({ autoStartNext: true })
+          this.setData({ autoStartNext: false }) // 重置标志
           // 立即开始下一句录音
           this.startRecording()
         } else {
           // console.log('连续模式：播放完成，等待用户手动开始下一句录音')
+          this.setData({ autoStartNext: false }) // 重置标志
           wx.showToast({
             title: '播放完成，点击录音按钮继续',
             icon: 'success',
@@ -289,6 +306,12 @@ Page({
         title: '正在处理中，请稍候',
         icon: 'none'
       })
+      return
+    }
+
+    // 检查是否正在播放音频，如果是则不开始录音
+    if (this.data.isPlaying) {
+      // console.log('正在播放音频，等待播放完成后再开始录音')
       return
     }
 
@@ -402,7 +425,8 @@ Page({
         action: 'upload_and_translate',
         targetLanguage: this.data.selectedLanguage,
         model: this.data.models[this.data.selectedModel].value,
-        autoDetect: this.data.autoDetect
+        autoDetect: this.data.autoDetect,
+        userId: this.data.userId // 添加固定的用户ID
       },
               success: (res) => {
           // console.log('上传成功:', res)
@@ -455,14 +479,24 @@ Page({
           // 自动播放翻译结果
           if (result.data.audioUrl) {
             this.autoPlayTranslation(result.data.translatedText, result.data.audioUrl)
-          }
-          
-          // 连续模式下，识别完成后不立即开始下一句录音
-          // 等待播放完成后在onEnded回调中开始下一句录音
-          if (this.data.continuousMode && !this.data.autoStartNext) {
-            // console.log('连续模式：识别完成，等待播放完成后开始下一句录音')
-            this.setData({ autoStartNext: true })
-            // 不在这里开始录音，而是在播放完成后开始
+            
+            // 连续模式下，等待播放完成后开始下一句录音
+            if (this.data.continuousMode && !this.data.autoStartNext) {
+              // console.log('连续模式：识别完成，等待播放完成后开始下一句录音')
+              this.setData({ autoStartNext: true })
+              // 不在这里开始录音，而是在播放完成后开始
+            }
+          } else {
+            // 没有音频数据时，连续模式下延迟2秒开始下一句录音
+            if (this.data.continuousMode && !this.data.autoStartNext) {
+              // console.log('连续模式：识别完成，无音频数据，延迟开始下一句录音')
+              this.setData({ autoStartNext: true })
+              setTimeout(() => {
+                if (this.data.continuousMode && this.data.autoStartNext) {
+                  this.startRecording()
+                }
+              }, 2000)
+            }
           }
         } else {
           // 如果没有翻译结果，手动调用翻译
@@ -524,11 +558,15 @@ Page({
   callGoService(action, data) {
     return new Promise((resolve, reject) => {
       wx.request({
-        url: this.data.goServiceUrl,  // 直接使用根路径
+        url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
         method: 'POST',
         data: {
           action: action,  // 将action作为请求体的一部分
-          ...data
+          ...data,
+          // 使用固定的用户ID
+          openid: this.data.userId,
+          nickname: '用户' + this.data.userId.split('_').pop(),
+          avatar_url: 'https://example.com/default-avatar.jpg'
         },
         header: {
           'content-type': 'application/json'
@@ -608,6 +646,13 @@ Page({
 
         // 自动播放翻译结果
         this.autoPlayTranslation(translatedText, audioUrl, audioData)
+        
+        // 连续模式下，等待播放完成后开始下一句录音
+        if (this.data.continuousMode && !this.data.autoStartNext) {
+          // console.log('连续模式：翻译完成，等待播放完成后开始下一句录音')
+          this.setData({ autoStartNext: true })
+          // 不在这里开始录音，而是在播放完成后开始
+        }
       } else {
         throw new Error(result.error || '翻译失败')
       }
@@ -704,17 +749,7 @@ Page({
     })
   },
 
-  // 自动开始下一句录音开关变化
-  onAutoStartChange(e) {
-    this.setData({
-      autoStartAfterPlay: e.detail.value
-    })
-    wx.showToast({
-      title: e.detail.value ? '已开启自动开始' : '已关闭自动开始',
-      icon: 'success',
-      duration: 1500
-    })
-  },
+
 
   // 清除结果
   clearResults() {

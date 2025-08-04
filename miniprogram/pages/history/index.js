@@ -6,7 +6,7 @@ const GO_SERVICE_CONFIG = {
   // 本地开发环境
   local: 'http://localhost:8081',
   // 真机调试环境（需要使用局域网IP）
-  device: 'http://10.30.37.166:8081',
+  	  device: 'http://10.30.25.101:8081',
   // 生产环境（需要替换为你的服务器地址）
   production: 'https://api.example.com'
 }
@@ -21,10 +21,14 @@ Page({
     hasMore: true,
     page: 1,
     pageSize: 20,
-    goServiceUrl: GO_SERVICE_CONFIG[CURRENT_ENV]
+    goServiceUrl: GO_SERVICE_CONFIG[CURRENT_ENV],
+    // 添加固定的用户ID - 使用本地存储保持一致性
+    userId: ''
   },
 
   onLoad() {
+    // 获取或生成固定的用户ID
+    this.initUserId()
     this.loadHistory()
   },
 
@@ -35,7 +39,21 @@ Page({
       records: [],
       hasMore: true
     })
+    // 确保用户ID已初始化
+    this.initUserId()
     this.loadHistory()
+  },
+
+  // 初始化用户ID
+  initUserId() {
+    // 从本地存储获取用户ID，如果没有则生成新的
+    let userId = wx.getStorageSync('voice_translator_user_id')
+    if (!userId) {
+      userId = 'user_openid_' + Math.floor(Math.random() * 1000000)
+      wx.setStorageSync('voice_translator_user_id', userId)
+    }
+    this.setData({ userId: userId })
+    console.log('历史记录页面用户ID:', userId)
   },
 
   // 加载历史记录
@@ -47,12 +65,16 @@ Page({
     this.setData({ loading: true })
 
     wx.request({
-      url: this.data.goServiceUrl,
+      url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
       method: 'POST',
       data: {
         action: 'get_history',
         page: this.data.page,
-        pageSize: this.data.pageSize
+        pageSize: this.data.pageSize,
+        // 使用固定的用户ID
+        openid: this.data.userId,
+        nickname: '用户' + this.data.userId.split('_').pop(),
+        avatar_url: 'https://example.com/default-avatar.jpg'
       },
       header: {
         'Content-Type': 'application/json'
@@ -109,10 +131,10 @@ Page({
   deleteRecord(e) {
     const recordId = e.currentTarget.dataset.id
     const recordIndex = e.currentTarget.dataset.index
-
+    
     wx.showModal({
       title: '确认删除',
-      content: '确定要删除这条翻译记录吗？',
+      content: '确定要删除这条记录吗？',
       success: (res) => {
         if (res.confirm) {
           this.performDelete(recordId, recordIndex)
@@ -121,27 +143,94 @@ Page({
     })
   },
 
-  // 执行删除
-  performDelete(recordId, recordIndex) {
-    wx.showLoading({
-      title: '删除中...'
+  // 切换收藏状态
+  toggleFavorite(e) {
+    const recordId = e.currentTarget.dataset.id
+    const recordIndex = e.currentTarget.dataset.index
+    const record = this.data.records[recordIndex]
+    const isFavorite = !record.isFavorite // 使用正确的字段名
+    
+    console.log('切换收藏状态:', {
+      recordId,
+      recordIndex,
+      currentFavorite: record.isFavorite,
+      newFavorite: isFavorite
     })
-
+    
     wx.request({
-      url: this.data.goServiceUrl,
+      url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
       method: 'POST',
       data: {
-        action: 'delete_record',
-        recordId: recordId
+        action: 'toggle_favorite',
+        recordId: recordId,
+        isFavorite: isFavorite,
+        // 使用固定的用户ID
+        openid: this.data.userId,
+        nickname: '用户' + this.data.userId.split('_').pop(),
+        avatar_url: 'https://example.com/default-avatar.jpg'
       },
       header: {
         'Content-Type': 'application/json'
       },
       success: (res) => {
-        wx.hideLoading()
-        
+        console.log('收藏切换响应:', res.data)
         if (res.statusCode === 200 && res.data.success) {
-          // 从列表中移除
+          // 更新本地数据
+          const records = [...this.data.records]
+          records[recordIndex].isFavorite = isFavorite // 使用正确的字段名
+          
+          // 强制更新整个数组以确保视图刷新
+          this.setData({ 
+            records: records 
+          }, () => {
+            console.log('数据更新完成，当前记录状态:', this.data.records[recordIndex].isFavorite)
+            // 强制重新渲染
+            this.setData({
+              records: this.data.records
+            })
+          })
+          
+          wx.showToast({
+            title: isFavorite ? '已添加到收藏' : '已取消收藏',
+            icon: 'success'
+          })
+        } else {
+          console.error('收藏切换失败:', res.data)
+          wx.showToast({
+            title: res.data.error || '操作失败',
+            icon: 'error'
+          })
+        }
+      },
+      fail: (err) => {
+        console.error('切换收藏状态失败', err)
+        wx.showToast({
+          title: '网络错误',
+          icon: 'error'
+        })
+      }
+    })
+  },
+
+  // 执行删除操作
+  performDelete(recordId, recordIndex) {
+    wx.request({
+      url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
+      method: 'POST',
+      data: {
+        action: 'delete_record',
+        recordId: recordId,
+        // 使用固定的用户ID
+        openid: this.data.userId,
+        nickname: '用户' + this.data.userId.split('_').pop(),
+        avatar_url: 'https://example.com/default-avatar.jpg'
+      },
+      header: {
+        'Content-Type': 'application/json'
+      },
+      success: (res) => {
+        if (res.statusCode === 200 && res.data.success) {
+          // 从本地数据中移除
           const records = [...this.data.records]
           records.splice(recordIndex, 1)
           this.setData({ records })
@@ -158,10 +247,9 @@ Page({
         }
       },
       fail: (err) => {
-        wx.hideLoading()
         console.error('删除记录失败', err)
         wx.showToast({
-          title: '删除失败',
+          title: '网络错误',
           icon: 'error'
         })
       }
@@ -256,6 +344,13 @@ Page({
   goToTranslator() {
     wx.navigateTo({
       url: '/pages/voice-translator/index'
+    })
+  },
+
+  // 跳转到常用语页面
+  goToFavorites() {
+    wx.navigateTo({
+      url: '/pages/favorites/index'
     })
   }
 }) 

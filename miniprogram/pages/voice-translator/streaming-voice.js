@@ -10,7 +10,7 @@ const SmartVoiceRecognition = {
     silenceThreshold: 2000,    // 静音阈值（毫秒）
     minRecordingTime: 500,     // 最小录音时长（毫秒）
     maxRecordingTime: 30000,   // 最大录音时长（毫秒）
-    volumeThreshold: -35.0     // 音量阈值（dB）
+    volumeThreshold: -27.0     // 音量阈值（dB）
   },
 
   // 状态

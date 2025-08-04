@@ -82,7 +82,7 @@ func createTempFileServer(filePath string) (string, error) {
 	})
 
 	// 返回可访问的URL
-	serverURL := fmt.Sprintf("http://10.30.37.166:8081%s", servePath)
+	serverURL := fmt.Sprintf("http://10.30.25.101:8081%s", servePath)
 
 	return serverURL, nil
 }

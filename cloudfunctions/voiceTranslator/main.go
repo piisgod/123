@@ -28,9 +28,14 @@ type Request struct {
 	Model          string `json:"model,omitempty"`      // 新增模型参数
 	AutoDetect     bool   `json:"autoDetect,omitempty"` // 新增自动检测参数
 	// 历史记录相关字段
-	RecordID string `json:"recordId,omitempty"`
-	Page     int    `json:"page,omitempty"`
-	PageSize int    `json:"pageSize,omitempty"`
+	RecordID   string `json:"recordId,omitempty"`
+	Page       int    `json:"page,omitempty"`
+	PageSize   int    `json:"pageSize,omitempty"`
+	IsFavorite bool   `json:"isFavorite,omitempty"` // 新增收藏状态字段
+	// 用户相关字段
+	OpenID    string `json:"openid,omitempty"`
+	Nickname  string `json:"nickname,omitempty"`
+	AvatarURL string `json:"avatar_url,omitempty"`
 }
 
 // 响应结构体
@@ -59,7 +64,8 @@ type TranslationRecord struct {
 	Model          string    `json:"model"`
 	AudioURL       string    `json:"audioUrl,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
-	Type           string    `json:"type"` // "voice" 或 "text"
+	Type           string    `json:"type"`       // "voice" 或 "text"
+	IsFavorite     bool      `json:"isFavorite"` // 新增收藏字段
 }
 
 // 历史记录列表响应
@@ -591,7 +597,7 @@ func performTTSWithWebSocket(text, voice, apiKey string) (string, error) {
 	audioFilesMutex.Unlock()
 
 	// 返回HTTP URL
-	audioURL := fmt.Sprintf("http://10.30.37.166:8081/audio/%s", fileName)
+	audioURL := fmt.Sprintf("http://10.30.25.101:8081/audio/%s", fileName)
 	// audioURL := fmt.Sprintf("http://localhost:8081/audio/%s", fileName)
 	return audioURL, nil
 }
@@ -984,7 +990,16 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 			CreatedAt:      time.Now(),
 			Type:           "voice",
 		}
-		saveTranslationRecord(record)
+
+		// 获取或创建用户
+		user, err := createOrGetUser(request.OpenID, request.Nickname, request.AvatarURL)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "用户处理失败: " + err.Error()})
+			return
+		}
+
+		saveTranslationRecord(record, user.ID)
 
 		json.NewEncoder(w).Encode(Response{Success: true, Data: result})
 
@@ -1027,11 +1042,20 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 			SourceLanguage: detectedLang,
 			TargetLanguage: request.TargetLanguage,
 			Model:          request.Model,
-			AudioURL:       "", // 使用base64数据，不保存URL
+			AudioURL:       audioURL, // 保存生成的音频URL
 			CreatedAt:      time.Now(),
 			Type:           "text",
 		}
-		saveTranslationRecord(record)
+
+		// 获取或创建用户
+		user, err := createOrGetUser(request.OpenID, request.Nickname, request.AvatarURL)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "用户处理失败: " + err.Error()})
+			return
+		}
+
+		saveTranslationRecord(record, user.ID)
 
 		json.NewEncoder(w).Encode(Response{Success: true, Data: result})
 
@@ -1077,7 +1101,15 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 			Type:           "text",
 		}
 
-		if err := saveTranslationRecord(record); err != nil {
+		// 获取或创建用户
+		user, err := createOrGetUser(request.OpenID, request.Nickname, request.AvatarURL)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "用户处理失败: " + err.Error()})
+			return
+		}
+
+		if err := saveTranslationRecord(record, user.ID); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			json.NewEncoder(w).Encode(Response{Success: false, Error: "保存记录失败"})
 			return
@@ -1128,6 +1160,132 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 
 		json.NewEncoder(w).Encode(Response{Success: true, Data: "删除成功"})
 
+	case "toggle_favorite":
+		// 切换收藏状态
+		if request.RecordID == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "缺少记录ID"})
+			return
+		}
+
+		if err := toggleFavoriteRecord(request.RecordID, request.IsFavorite); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "切换收藏状态失败"})
+			return
+		}
+
+		json.NewEncoder(w).Encode(Response{Success: true, Data: "收藏状态更新成功"})
+
+	case "get_favorites":
+		// 获取所有收藏的记录
+		favorites, err := getFavoriteRecords()
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "获取常用语失败"})
+			return
+		}
+
+		json.NewEncoder(w).Encode(Response{
+			Success: true,
+			Data: map[string]interface{}{
+				"favorites": favorites,
+			},
+		})
+
+	case "search_records":
+		// 搜索翻译记录
+		keyword := request.Text
+		if keyword == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "搜索关键词不能为空"})
+			return
+		}
+
+		// 获取或创建用户
+		user, err := createOrGetUser(request.OpenID, request.Nickname, request.AvatarURL)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "用户处理失败: " + err.Error()})
+			return
+		}
+
+		page := request.Page
+		if page <= 0 {
+			page = 1
+		}
+		pageSize := request.PageSize
+		if pageSize <= 0 {
+			pageSize = 20
+		}
+
+		records, total, err := searchTranslationRecordsFromDB(user.ID, keyword, page, pageSize)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "搜索记录失败: " + err.Error()})
+			return
+		}
+
+		response := HistoryResponse{
+			Records:  records,
+			Total:    total,
+			Page:     page,
+			PageSize: pageSize,
+		}
+
+		json.NewEncoder(w).Encode(Response{Success: true, Data: response})
+
+	case "get_stats":
+		// 获取数据库统计信息
+		stats, err := getDatabaseStats()
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "获取统计信息失败: " + err.Error()})
+			return
+		}
+
+		json.NewEncoder(w).Encode(Response{Success: true, Data: stats})
+
+	case "cleanup_records":
+		// 清理旧记录
+		keepCount := request.PageSize
+		if keepCount <= 0 {
+			keepCount = 1000 // 默认保留1000条
+		}
+
+		err := cleanupOldRecords(keepCount)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "清理记录失败: " + err.Error()})
+			return
+		}
+
+		json.NewEncoder(w).Encode(Response{Success: true, Data: "清理完成"})
+
+	case "generate_audio":
+		// 为文本生成语音
+		text := request.Text
+		targetLanguage := request.TargetLanguage
+
+		if text == "" || targetLanguage == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "缺少文本或目标语言"})
+			return
+		}
+
+		audioURL, err := performTTS(text, targetLanguage)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "语音生成失败: " + err.Error()})
+			return
+		}
+
+		json.NewEncoder(w).Encode(Response{
+			Success: true,
+			Data: map[string]interface{}{
+				"audioUrl": audioURL,
+			},
+		})
+
 	default:
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "不支持的操作: " + request.Action})
@@ -1150,6 +1308,7 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	model := r.FormValue("model")
 	autoDetectStr := r.FormValue("autoDetect")
 	autoDetect := autoDetectStr == "true"
+	userID := r.FormValue("userId") // 获取用户ID
 
 	fmt.Printf("=== 文件上传调试信息 ===\n")
 	fmt.Printf("Action: %s\n", action)
@@ -1157,6 +1316,7 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	fmt.Printf("Model: %s\n", model)
 	fmt.Printf("AutoDetectStr: '%s'\n", autoDetectStr)
 	fmt.Printf("AutoDetect: %v\n", autoDetect)
+	fmt.Printf("UserID: %s\n", userID)
 
 	// 获取上传的音频文件
 	file, _, err := r.FormFile("audio")
@@ -1190,14 +1350,105 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	// 根据action处理请求
 	switch action {
 	case "translate", "upload_and_translate":
-		handleAudioTranslation(w, tempFile.Name(), targetLanguage, model, autoDetect)
+		handleAudioTranslationMultiUser(w, tempFile.Name(), targetLanguage, model, autoDetect, userID)
 	default:
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "不支持的操作类型"})
 	}
 }
 
-// 处理音频翻译
+// 处理音频翻译（多用户版本）
+func handleAudioTranslationMultiUser(w http.ResponseWriter, audioPath, targetLanguage, model string, autoDetect bool, userID string) {
+	// 执行ASR
+	text, err := performASRFromFile(audioPath)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		// 检查是否是配额用完的错误
+		if strings.Contains(err.Error(), "API免费额度已用完") {
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "API免费额度已用完，请升级到付费版本或等待下月重置"})
+		} else {
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "语音识别失败"})
+		}
+		return
+	}
+
+	// 检查ASR识别结果是否为空
+	if text == "" || strings.TrimSpace(text) == "" {
+		// 返回空结果，让前端处理
+		result := TranslationResult{
+			OriginalText:     "",
+			TranslatedText:   "",
+			AudioURL:         "",
+			DetectedLanguage: "",
+		}
+		json.NewEncoder(w).Encode(Response{Success: true, Data: result})
+		return
+	}
+
+	// 执行翻译
+	translatedText, detectedLang, err := smartTranslate(text, targetLanguage, model, autoDetect)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		// 检查是否是配额用完的错误
+		if strings.Contains(err.Error(), "API免费额度已用完") {
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "API免费额度已用完，请升级到付费版本或等待下月重置"})
+		} else {
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "翻译失败"})
+		}
+		return
+	}
+
+	// 执行TTS
+	audioURL, err := performTTS(translatedText, targetLanguage)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		// 检查是否是配额用完的错误
+		if strings.Contains(err.Error(), "API免费额度已用完") {
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "API免费额度已用完，请升级到付费版本或等待下月重置"})
+		} else {
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "语音合成失败"})
+		}
+		return
+	}
+
+	// 返回结果
+	result := TranslationResult{
+		OriginalText:     text,
+		TranslatedText:   translatedText,
+		AudioURL:         audioURL,
+		DetectedLanguage: languageMap[detectedLang],
+	}
+
+	// 保存翻译记录（多用户版本）
+	record := TranslationRecord{
+		ID:             generateRecordID(),
+		OriginalText:   text,
+		TranslatedText: translatedText,
+		SourceLanguage: detectedLang,
+		TargetLanguage: targetLanguage,
+		Model:          model,
+		AudioURL:       audioURL, // 保存实际的音频URL
+		CreatedAt:      time.Now(),
+		Type:           "voice",
+	}
+	fmt.Printf("准备保存语音翻译记录（多用户）: %+v, UserID: %s\n", record, userID)
+
+	// 使用传入的用户ID保存记录
+	if userID == "" {
+		userID = "default_user" // 如果没有用户ID，使用默认用户
+	}
+
+	err = saveTranslationRecordToDB(record, userID)
+	if err != nil {
+		fmt.Printf("保存记录失败: %v\n", err)
+	} else {
+		fmt.Printf("保存记录成功\n")
+	}
+
+	json.NewEncoder(w).Encode(Response{Success: true, Data: result})
+}
+
+// 处理音频翻译（单用户版本）
 func handleAudioTranslation(w http.ResponseWriter, audioPath, targetLanguage, model string, autoDetect bool) {
 	// 执行ASR
 	text, err := performASRFromFile(audioPath)
@@ -1272,7 +1523,8 @@ func handleAudioTranslation(w http.ResponseWriter, audioPath, targetLanguage, mo
 		Type:           "voice",
 	}
 	fmt.Printf("准备保存语音翻译记录: %+v\n", record)
-	err = saveTranslationRecord(record)
+	// 单用户模式，使用默认用户
+	err = saveTranslationRecord(record, "default_user")
 	if err != nil {
 		fmt.Printf("保存记录失败: %v\n", err)
 	} else {
@@ -1367,69 +1619,29 @@ func generateRecordID() string {
 	return fmt.Sprintf("record_%d", time.Now().UnixNano())
 }
 
-// 内存存储（简单实现，生产环境建议使用数据库）
-var translationRecords []TranslationRecord
-var recordMutex sync.Mutex
-
 // 保存翻译记录
-func saveTranslationRecord(record TranslationRecord) error {
-	recordMutex.Lock()
-	defer recordMutex.Unlock()
-
-	translationRecords = append(translationRecords, record)
-
-	// 限制记录数量，最多保存10条，超出时删除最旧的
-	if len(translationRecords) > 10 {
-		translationRecords = translationRecords[len(translationRecords)-10:]
-	}
-
-	return nil
+func saveTranslationRecord(record TranslationRecord, userID string) error {
+	return saveTranslationRecordToDB(record, userID)
 }
 
 // 获取翻译历史记录
 func getTranslationHistory(page, pageSize int) ([]TranslationRecord, int, error) {
-	recordMutex.Lock()
-	defer recordMutex.Unlock()
-
-	total := len(translationRecords)
-
-	// 计算分页
-	start := (page - 1) * pageSize
-	end := start + pageSize
-
-	if start >= total {
-		return []TranslationRecord{}, total, nil
-	}
-
-	if end > total {
-		end = total
-	}
-
-	// 按时间倒序排列
-	records := make([]TranslationRecord, end-start)
-	copy(records, translationRecords[start:end])
-
-	// 反转顺序，最新的在前面
-	for i, j := 0, len(records)-1; i < j; i, j = i+1, j-1 {
-		records[i], records[j] = records[j], records[i]
-	}
-
-	return records, total, nil
+	return getTranslationHistoryFromDB("default_user", page, pageSize)
 }
 
 // 删除翻译记录
 func deleteTranslationRecord(recordID string) error {
-	recordMutex.Lock()
-	defer recordMutex.Unlock()
+	return deleteTranslationRecordFromDB(recordID, "default_user")
+}
 
-	for i, record := range translationRecords {
-		if record.ID == recordID {
-			translationRecords = append(translationRecords[:i], translationRecords[i+1:]...)
-			return nil
-		}
-	}
+// 切换收藏状态
+func toggleFavoriteRecord(recordID string, isFavorite bool) error {
+	return toggleFavoriteRecordInDB(recordID, "default_user", isFavorite)
+}
 
-	return fmt.Errorf("记录不存在")
+// 获取所有收藏的记录
+func getFavoriteRecords() ([]TranslationRecord, error) {
+	return getFavoriteRecordsFromDB("default_user")
 }
 
 // 处理ASR请求
@@ -1578,6 +1790,12 @@ func main() {
 	// 加载.env文件
 	loadEnvFile()
 
+	// 初始化数据库
+	if err := initDatabase(); err != nil {
+		log.Fatalf("数据库初始化失败: %v", err)
+	}
+	defer closeDatabase()
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8081"
@@ -1591,6 +1809,7 @@ func main() {
 	http.HandleFunc("/audio/", handleAudioFile)
 	http.HandleFunc("/ws/asr", handleStreamingASR)
 	http.HandleFunc("/", handleRequest)
+	http.HandleFunc("/multi", handleMultiUserRequest) // 多用户支持的路由
 	log.Fatal(http.ListenAndServe(":"+port, nil))
 }
 

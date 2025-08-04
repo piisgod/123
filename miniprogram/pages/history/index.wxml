@@ -1,13 +1,32 @@
 <!--pages/history/index.wxml-->
-<view class="container">
+<view class="container" style="width: 100%; box-sizing: border-box;">
   <!-- 页面标题 -->
   <view class="header">
-    <text class="title">翻译历史记录</text>
+    <view class="header-top">
+      <text class="title">翻译历史记录</text>
+      <button class="favorites-btn" bindtap="goToFavorites">
+        <text class="favorites-icon">⭐</text>
+        <text class="favorites-text">常用语</text>
+      </button>
+    </view>
     <text class="subtitle">查看和管理您的翻译记录</text>
   </view>
 
+  <!-- 语言信息（只在开头显示） -->
+  <view class="language-info" wx:if="{{records.length > 0}}">
+    <view class="lang-item">
+      <text class="lang-label">源语言</text>
+      <text class="lang-value">{{getLanguageName(records[0].sourceLanguage)}}</text>
+    </view>
+    <view class="lang-arrow">→</view>
+    <view class="lang-item">
+      <text class="lang-label">目标语言</text>
+      <text class="lang-value">{{getLanguageName(records[0].targetLanguage)}}</text>
+    </view>
+  </view>
+
   <!-- 记录列表 -->
-  <view class="records-list" wx:if="{{records.length > 0}}">
+  <view class="records-list" wx:if="{{records.length > 0}}" style="width: 100%; box-sizing: border-box;">
     <view class="record-item" wx:for="{{records}}" wx:key="id">
       <!-- 记录头部 -->
       <view class="record-header">
@@ -18,36 +37,29 @@
           </view>
           <view class="record-time">{{formatTime(item.createdAt)}}</view>
         </view>
-        <view class="record-actions">
-          <button class="action-btn delete-btn" 
-                  bindtap="deleteRecord" 
-                  data-id="{{item.id}}" 
-                  data-index="{{index}}">
-            <text class="action-icon">🗑️</text>
-          </button>
-        </view>
-      </view>
-
-      <!-- 语言信息 -->
-      <view class="language-info">
-        <view class="lang-item">
-          <text class="lang-label">源语言</text>
-          <text class="lang-value">{{getLanguageName(item.sourceLanguage)}}</text>
-        </view>
-        <view class="lang-arrow">→</view>
-        <view class="lang-item">
-          <text class="lang-label">目标语言</text>
-          <text class="lang-value">{{getLanguageName(item.targetLanguage)}}</text>
-        </view>
       </view>
 
       <!-- 原文 -->
       <view class="text-section">
         <view class="text-header">
           <text class="text-label">原文</text>
-          <button class="copy-btn" bindtap="copyText" data-text="{{item.originalText}}">
-            <text class="copy-icon">📋</text>
-          </button>
+          <view class="text-actions original-actions">
+            <button class="copy-btn" bindtap="copyText" data-text="{{item.originalText}}">
+              <text class="copy-icon">📋</text>
+            </button>
+            <button class="action-btn delete-btn" 
+                    bindtap="deleteRecord" 
+                    data-id="{{item.id}}" 
+                    data-index="{{index}}">
+              <text class="action-icon">🗑️</text>
+            </button>
+            <button class="action-btn favorite-btn" 
+                    bindtap="toggleFavorite" 
+                    data-id="{{item.id}}" 
+                    data-index="{{index}}">
+              <text class="action-icon">{{item.isFavorite ? '⭐' : '☆'}}</text>
+            </button>
+          </view>
         </view>
         <view class="text-content">
           <text class="text-text">{{item.originalText}}</text>
