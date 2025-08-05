@@ -8,13 +8,47 @@ import (
 	"path/filepath"
 	"time"
 
+	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/mattn/go-sqlite3"
 )
+
+// 数据库类型
+const (
+	DBTypeSQLite = "sqlite"
+	DBTypeMySQL  = "mysql"
+)
+
+// 获取数据库类型
+func getDatabaseType() string {
+	return getEnv("DB_TYPE", DBTypeSQLite)
+}
+
+// 获取环境变量，如果不存在则返回默认值
+func getEnv(key, defaultValue string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return defaultValue
+}
 
 var db *sql.DB
 
 // 初始化数据库
 func initDatabase() error {
+	dbType := getDatabaseType()
+
+	switch dbType {
+	case DBTypeMySQL:
+		return initMySQLDatabase()
+	case DBTypeSQLite:
+		fallthrough
+	default:
+		return initSQLiteDatabase()
+	}
+}
+
+// 初始化SQLite数据库
+func initSQLiteDatabase() error {
 	// 确保数据目录存在
 	dataDir := "./data"
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
@@ -26,25 +60,58 @@ func initDatabase() error {
 	var err error
 	db, err = sql.Open("sqlite3", dbPath)
 	if err != nil {
-		return fmt.Errorf("连接数据库失败: %v", err)
+		return fmt.Errorf("连接SQLite数据库失败: %v", err)
 	}
 
 	// 测试连接
 	if err := db.Ping(); err != nil {
-		return fmt.Errorf("数据库连接测试失败: %v", err)
+		return fmt.Errorf("SQLite数据库连接测试失败: %v", err)
 	}
 
 	// 创建表
-	if err := createTables(); err != nil {
-		return fmt.Errorf("创建表失败: %v", err)
+	if err := createSQLiteTables(); err != nil {
+		return fmt.Errorf("创建SQLite表失败: %v", err)
 	}
 
-	log.Printf("数据库初始化成功: %s", dbPath)
+	log.Printf("SQLite数据库初始化成功: %s", dbPath)
 	return nil
 }
 
-// 创建数据库表
-func createTables() error {
+// 初始化MySQL数据库
+func initMySQLDatabase() error {
+	// 从环境变量获取MySQL连接信息
+	host := getEnv("MYSQL_HOST", "localhost")
+	port := getEnv("MYSQL_PORT", "3306")
+	user := getEnv("MYSQL_USER", "root")
+	password := getEnv("MYSQL_PASSWORD", "")
+	database := getEnv("MYSQL_DATABASE", "voice_translator")
+
+	// 构建DSN
+	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=true&loc=Local",
+		user, password, host, port, database)
+
+	var err error
+	db, err = sql.Open("mysql", dsn)
+	if err != nil {
+		return fmt.Errorf("连接MySQL数据库失败: %v", err)
+	}
+
+	// 测试连接
+	if err := db.Ping(); err != nil {
+		return fmt.Errorf("MySQL数据库连接测试失败: %v", err)
+	}
+
+	// 创建表
+	if err := createMySQLTables(); err != nil {
+		return fmt.Errorf("创建MySQL表失败: %v", err)
+	}
+
+	log.Printf("MySQL数据库初始化成功: %s:%s/%s", host, port, database)
+	return nil
+}
+
+// 创建SQLite数据库表
+func createSQLiteTables() error {
 	// 翻译记录表
 	createTranslationRecordsTable := `
 	CREATE TABLE IF NOT EXISTS translation_records (
@@ -648,6 +715,101 @@ func cleanupOldRecords(keepCount int) error {
 	}
 
 	log.Printf("清理了 %d 条旧记录", rowsAffected)
+	return nil
+}
+
+// 创建MySQL数据库表
+func createMySQLTables() error {
+	// 翻译记录表
+	createTranslationRecordsTable := `
+	CREATE TABLE IF NOT EXISTS translation_records (
+		id VARCHAR(50) PRIMARY KEY,
+		user_id VARCHAR(50) NOT NULL,
+		original_text TEXT NOT NULL,
+		translated_text TEXT NOT NULL,
+		source_language VARCHAR(10) NOT NULL,
+		target_language VARCHAR(10) NOT NULL,
+		model VARCHAR(50),
+		audio_url TEXT,
+		type VARCHAR(20) DEFAULT 'text',
+		is_favorite TINYINT(1) DEFAULT 0,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+		INDEX idx_user_id (user_id),
+		INDEX idx_created_at (created_at),
+		INDEX idx_is_favorite (is_favorite),
+		INDEX idx_type (type),
+		INDEX idx_source_language (source_language),
+		INDEX idx_target_language (target_language)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+
+	// 用户表
+	createUsersTable := `
+	CREATE TABLE IF NOT EXISTS users (
+		id VARCHAR(50) PRIMARY KEY,
+		openid VARCHAR(100) NOT NULL UNIQUE,
+		nickname VARCHAR(100) NOT NULL,
+		avatar_url TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+		INDEX idx_openid (openid)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+
+	// 收藏记录表
+	createFavoritesTable := `
+	CREATE TABLE IF NOT EXISTS favorites (
+		id VARCHAR(50) PRIMARY KEY,
+		user_id VARCHAR(50) NOT NULL,
+		record_id VARCHAR(50) NOT NULL,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE KEY unique_user_record (user_id, record_id),
+		INDEX idx_user_id (user_id),
+		INDEX idx_record_id (record_id),
+		FOREIGN KEY (record_id) REFERENCES translation_records(id) ON DELETE CASCADE
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+
+	// 系统配置表
+	createSystemConfigsTable := `
+	CREATE TABLE IF NOT EXISTS system_configs (
+		id VARCHAR(50) PRIMARY KEY,
+		config_key VARCHAR(100) NOT NULL UNIQUE,
+		config_value TEXT NOT NULL,
+		description TEXT,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+		INDEX idx_config_key (config_key)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+
+	// 统计信息表
+	createStatisticsTable := `
+	CREATE TABLE IF NOT EXISTS statistics (
+		id VARCHAR(50) PRIMARY KEY,
+		date VARCHAR(10) NOT NULL,
+		total_translations INT DEFAULT 0,
+		voice_translations INT DEFAULT 0,
+		text_translations INT DEFAULT 0,
+		unique_users INT DEFAULT 0,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE KEY unique_date (date),
+		INDEX idx_date (date)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+
+	// 执行创建表语句
+	tables := []string{
+		createTranslationRecordsTable,
+		createUsersTable,
+		createFavoritesTable,
+		createSystemConfigsTable,
+		createStatisticsTable,
+	}
+
+	for _, tableSQL := range tables {
+		if _, err := db.Exec(tableSQL); err != nil {
+			return fmt.Errorf("创建MySQL表失败: %v", err)
+		}
+	}
+
+	log.Println("MySQL数据库表创建成功")
 	return nil
 }
 
