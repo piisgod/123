@@ -70,8 +70,8 @@ func handleMultiUserRequest(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// 处理ASR识别
-func handleASR(w http.ResponseWriter, request Request, userID string) {
+// 处理ASR识别（多用户版本）
+func handleASRMultiUser(w http.ResponseWriter, request Request, userID string) {
 	if request.AudioURL == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "缺少音频URL"})
