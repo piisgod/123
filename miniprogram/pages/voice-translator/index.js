@@ -201,7 +201,7 @@ Page({
       const volume = this.calculateVolume(frameBuffer)
       
       // 检测是否有声音
-      if (volume > -25.0) {
+      if (volume > -28.0) {
         // console.log('检测到声音，音量:', volume.toFixed(2), 'dB')
         
         // 标记已检测到声音
@@ -603,25 +603,28 @@ Page({
   // 执行ASR识别
   async performASR(audioUrl) {
     try {
-      const result = await this.callGoService('asr', {
+      const result = await this.callGoService('voice_translate', {
         audioUrl: audioUrl,
-        targetLanguage: this.data.selectedLanguage
+        targetLanguage: this.data.selectedLanguage,
+        model: this.data.models[this.data.selectedModel].value,
+        autoDetect: this.data.autoDetect
       })
       
-      if (result.success && result.data && result.data.text) {
+      if (result.success && result.data && result.data.originalText) {
         this.setData({
-          originalText: result.data.text
+          originalText: result.data.originalText,
+          translatedText: result.data.translatedText
         })
         
-        // console.log('ASR识别结果:', result.data.text)
+        // console.log('ASR识别结果:', result.data.originalText)
         
-        // 自动开始翻译
-        this.translateText(result.data.text)
+        // 自动播放翻译结果
+        this.autoPlayTranslation(result.data.translatedText, result.data.audioUrl, result.data.audioData)
       } else {
-        throw new Error(result.error || 'ASR识别失败')
+        throw new Error(result.error || '语音识别失败')
       }
     } catch (err) {
-      console.error('ASR识别失败:', err)
+      console.error('语音识别失败:', err)
       wx.showToast({
         title: '识别失败',
         icon: 'error'
