@@ -1355,6 +1355,8 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	fmt.Printf("=== 开始处理文件上传 ===\n")
 	fmt.Printf("Content-Type: %s\n", r.Header.Get("Content-Type"))
 	fmt.Printf("Content-Length: %s\n", r.Header.Get("Content-Length"))
+	fmt.Printf("请求方法: %s\n", r.Method)
+	fmt.Printf("请求URL: %s\n", r.URL.String())
 
 	// 解析multipart表单
 	err := r.ParseMultipartForm(32 << 20) // 32MB max
@@ -1365,6 +1367,12 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Printf("multipart表单解析成功\n")
+
+	// 打印所有表单字段
+	fmt.Printf("表单字段:\n")
+	for key, values := range r.Form {
+		fmt.Printf("  %s: %v\n", key, values)
+	}
 
 	// 获取表单数据
 	action := r.FormValue("action")
