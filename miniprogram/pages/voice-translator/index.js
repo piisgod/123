@@ -435,7 +435,7 @@ Page({
     // console.log('上传文件到后端:', filePath)
     
     wx.uploadFile({
-      url: this.data.goServiceUrl,  // 使用配置的端口
+      url: this.data.goServiceUrl + '/asr',  // 使用ASR端点
       filePath: filePath,
       name: 'audio',
       formData: {
