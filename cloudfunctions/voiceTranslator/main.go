@@ -596,8 +596,13 @@ func performTTSWithWebSocket(text, voice, apiKey string) (string, error) {
 	audioFilesMutex.Unlock()
 
 	// 返回HTTP URL
-	audioURL := fmt.Sprintf("http://10.30.25.101:8081/audio/%s", fileName)
-	// audioURL := fmt.Sprintf("http://localhost:8081/audio/%s", fileName)
+	domain := getEnv("DOMAIN", "localhost")
+	port := getEnv("SERVER_PORT", "8081")
+	protocol := "https"
+	if getEnv("HTTPS_ENABLED", "false") != "true" {
+		protocol = "http"
+	}
+	audioURL := fmt.Sprintf("%s://%s:%s/audio/%s", protocol, domain, port, fileName)
 	return audioURL, nil
 }
 
