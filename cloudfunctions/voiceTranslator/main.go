@@ -597,13 +597,20 @@ func performTTSWithWebSocket(text, voice, apiKey string) (string, error) {
 
 	// 返回HTTP URL
 	domain := getEnv("DOMAIN", "localhost")
-	port := getEnv("SERVER_PORT", "8081")
 	protocol := "https"
 	if getEnv("HTTPS_ENABLED", "false") != "true" {
 		protocol = "http"
 	}
-	audioURL := fmt.Sprintf("%s://%s:%s/audio/%s", protocol, domain, port, fileName)
-	return audioURL, nil
+
+	// 生产环境使用域名（Nginx反代），本地开发使用端口
+	if domain != "localhost" {
+		audioURL := fmt.Sprintf("%s://%s/audio/%s", protocol, domain, fileName)
+		return audioURL, nil
+	} else {
+		port := getEnv("SERVER_PORT", "8081")
+		audioURL := fmt.Sprintf("%s://%s:%s/audio/%s", protocol, domain, port, fileName)
+		return audioURL, nil
+	}
 }
 
 // 连接TTS WebSocket
