@@ -40,6 +40,9 @@ func handleMultiUserRequest(w http.ResponseWriter, r *http.Request) {
 	case "text_translate":
 		handleTextTranslate(w, request, user.OpenID)
 
+	case "asr":
+		handleASRMultiUser(w, request, user.OpenID)
+
 	case "voice_translate":
 		handleVoiceTranslate(w, request, user.OpenID)
 
@@ -65,6 +68,33 @@ func handleMultiUserRequest(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "不支持的操作: " + request.Action})
 	}
+}
+
+// 处理ASR识别
+func handleASR(w http.ResponseWriter, request Request, userID string) {
+	if request.AudioURL == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "缺少音频URL"})
+		return
+	}
+
+	// 执行ASR识别
+	originalText, err := performASR(request.AudioURL)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Response{Success: false, Error: "语音识别失败"})
+		return
+	}
+
+	// 返回ASR结果
+	result := map[string]interface{}{
+		"text": originalText,
+	}
+
+	json.NewEncoder(w).Encode(Response{
+		Success: true,
+		Data:    result,
+	})
 }
 
 // 处理文本翻译
