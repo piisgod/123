@@ -1904,7 +1904,7 @@ func main() {
 func setProductionDefaults() {
 	// 强制设置MySQL配置（无论是否在生产环境）
 	os.Setenv("DB_TYPE", "mysql")
-	os.Setenv("MYSQL_HOST", "summer-camp-dev.rwlb.rds.aliyuncs.com")
+	os.Setenv("MYSQL_HOST", "pc-bp13v2788pv3fa00d.rwlb.rds.aliyuncs.com")
 	os.Setenv("MYSQL_PORT", "3306")
 	os.Setenv("MYSQL_USER", "mengfujia")
 	os.Setenv("MYSQL_PASSWORD", "$#@daB&wpP^Mfk78")
