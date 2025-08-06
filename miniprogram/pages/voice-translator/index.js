@@ -156,12 +156,14 @@ Page({
         this.setData({ silenceTimer: null })
       }
 
-      // 只有在检测到声音时才处理录音文件
-      if (this.data.hasDetectedSound) {
-        // console.log('检测到有效录音，开始处理')
+      // 调试模式：强制处理所有录音，不管是否检测到声音
+      const debugMode = true // 设置为true强制处理所有录音
+      
+      if (this.data.hasDetectedSound || debugMode) {
+        console.log('开始处理录音文件，检测到声音:', this.data.hasDetectedSound)
         this.processAudio(res.tempFilePath)
       } else {
-        // console.log('未检测到声音，跳过处理')
+        console.log('未检测到声音，跳过处理')
         wx.showToast({
           title: '未检测到声音',
           icon: 'none'
@@ -200,8 +202,8 @@ Page({
       const { frameBuffer } = res
       const volume = this.calculateVolume(frameBuffer)
       
-      // 检测是否有声音
-      if (volume > -28.0) {
+      // 检测是否有声音（降低阈值，更容易检测到声音）
+      if (volume > -35.0) {
         // console.log('检测到声音，音量:', volume.toFixed(2), 'dB')
         
         // 标记已检测到声音
@@ -435,7 +437,7 @@ Page({
     // console.log('上传文件到后端:', filePath)
     
     wx.uploadFile({
-      url: this.data.goServiceUrl + '/asr',  // 使用ASR端点
+      url: this.data.goServiceUrl,  // 使用配置的端口
       filePath: filePath,
       name: 'audio',
       formData: {
