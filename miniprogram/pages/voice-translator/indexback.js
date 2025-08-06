@@ -9,7 +9,7 @@ const GO_SERVICE_CONFIG = {
   local: 'http://localhost:8081',
   // 真机调试环境（需要使用局域网IP）
   // device: 'http://10.30.13.112:8081',
-  device: 'http://10.30.26.110:8081',
+  device: 'http://10.30.25.101:8081',
   // 生产环境（需要替换为你的服务器地址）
   production: 'https://api.example.com'
 }

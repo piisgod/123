@@ -6,7 +6,7 @@ const GO_SERVICE_CONFIG = {
   // 本地开发环境
   local: 'http://localhost:9000',
   // 真机调试环境（需要使用局域网IP）
-  device: 'http://10.30.25.101:9000',
+  device: 'http://10.30.25.101:8081',
   // 生产环境（需要替换为你的服务器地址）
   production: 'https://mengfujia-sc.wepie.com'
 }
