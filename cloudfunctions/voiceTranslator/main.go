@@ -1873,6 +1873,9 @@ func main() {
 	// 加载环境变量
 	loadEnvFile()
 
+	// 设置生产环境默认配置（如果没有设置环境变量）
+	setProductionDefaults()
+
 	// 初始化数据库
 	if err := initDatabase(); err != nil {
 		log.Fatalf("数据库初始化失败: %v", err)
@@ -1895,6 +1898,46 @@ func main() {
 
 	log.Printf("语音翻译服务启动在端口 %s", port)
 	log.Fatal(http.ListenAndServe(":"+port, nil))
+}
+
+// 设置生产环境默认配置
+func setProductionDefaults() {
+	// 检查是否在生产环境（通过检查域名或主机名）
+	hostname, _ := os.Hostname()
+	isProduction := strings.Contains(hostname, "summer-camp") ||
+		getEnv("DOMAIN", "") == "mengfujia-sc.wepie.com" ||
+		getEnv("MYSQL_HOST", "") != ""
+
+	// 如果是生产环境且没有设置关键环境变量，则设置默认值
+	if isProduction {
+		if getEnv("DB_TYPE", "") == "" {
+			os.Setenv("DB_TYPE", "mysql")
+		}
+		if getEnv("MYSQL_HOST", "") == "" {
+			os.Setenv("MYSQL_HOST", "pc-bp13v2788pv3fa00d.rwlb.rds.aliyuncs.com")
+		}
+		if getEnv("MYSQL_PORT", "") == "" {
+			os.Setenv("MYSQL_PORT", "3306")
+		}
+		if getEnv("MYSQL_USER", "") == "" {
+			os.Setenv("MYSQL_USER", "mengfujia")
+		}
+		if getEnv("MYSQL_PASSWORD", "") == "" {
+			os.Setenv("MYSQL_PASSWORD", "$#@daB&wpP^Mfk78")
+		}
+		if getEnv("MYSQL_DATABASE", "") == "" {
+			os.Setenv("MYSQL_DATABASE", "mengfujia")
+		}
+		if getEnv("SERVER_PORT", "") == "" {
+			os.Setenv("SERVER_PORT", "9000")
+		}
+		if getEnv("DOMAIN", "") == "" {
+			os.Setenv("DOMAIN", "mengfujia-sc.wepie.com")
+		}
+		if getEnv("HTTPS_ENABLED", "") == "" {
+			os.Setenv("HTTPS_ENABLED", "true")
+		}
+	}
 }
 
 // 加载.env文件
