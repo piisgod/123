@@ -574,10 +574,13 @@ Page({
   // 调用Go服务
   callGoService(action, data) {
     return new Promise((resolve, reject) => {
+      // 对于ASR，使用单独的端点
+      const endpoint = action === 'asr' ? '/asr' : '/multi'
+      
       wx.request({
-        url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
+        url: this.data.goServiceUrl + endpoint,
         method: 'POST',
-        data: {
+        data: action === 'asr' ? data : {
           action: action,  // 将action作为请求体的一部分
           ...data,
           // 使用固定的用户ID
@@ -603,28 +606,25 @@ Page({
   // 执行ASR识别
   async performASR(audioUrl) {
     try {
-      const result = await this.callGoService('voice_translate', {
+      const result = await this.callGoService('asr', {
         audioUrl: audioUrl,
-        targetLanguage: this.data.selectedLanguage,
-        model: this.data.models[this.data.selectedModel].value,
-        autoDetect: this.data.autoDetect
+        targetLanguage: this.data.selectedLanguage
       })
       
-      if (result.success && result.data && result.data.originalText) {
+      if (result.success && result.data && result.data.text) {
         this.setData({
-          originalText: result.data.originalText,
-          translatedText: result.data.translatedText
+          originalText: result.data.text
         })
         
-        // console.log('ASR识别结果:', result.data.originalText)
+        // console.log('ASR识别结果:', result.data.text)
         
-        // 自动播放翻译结果
-        this.autoPlayTranslation(result.data.translatedText, result.data.audioUrl, result.data.audioData)
+        // 自动开始翻译
+        this.translateText(result.data.text)
       } else {
-        throw new Error(result.error || '语音识别失败')
+        throw new Error(result.error || 'ASR识别失败')
       }
     } catch (err) {
-      console.error('语音识别失败:', err)
+      console.error('ASR识别失败:', err)
       wx.showToast({
         title: '识别失败',
         icon: 'error'
