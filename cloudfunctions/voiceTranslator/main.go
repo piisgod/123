@@ -1352,13 +1352,19 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 
 // 处理文件上传请求
 func handleFileUpload(w http.ResponseWriter, r *http.Request) {
+	fmt.Printf("=== 开始处理文件上传 ===\n")
+	fmt.Printf("Content-Type: %s\n", r.Header.Get("Content-Type"))
+	fmt.Printf("Content-Length: %s\n", r.Header.Get("Content-Length"))
+
 	// 解析multipart表单
 	err := r.ParseMultipartForm(32 << 20) // 32MB max
 	if err != nil {
+		fmt.Printf("解析multipart表单失败: %v\n", err)
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "文件上传解析失败"})
 		return
 	}
+	fmt.Printf("multipart表单解析成功\n")
 
 	// 获取表单数据
 	action := r.FormValue("action")
