@@ -38,13 +38,6 @@ Page({
     })
   },
 
-  // 导航到示例页面
-  navigateToExample() {
-    wx.navigateTo({
-      url: '/pages/example/index'
-    })
-  },
-
   // 显示提示信息
   showTip(title, content) {
     this.setData({

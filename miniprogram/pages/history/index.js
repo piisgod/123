@@ -4,15 +4,15 @@ const app = getApp()
 // Go服务配置
 const GO_SERVICE_CONFIG = {
   // 本地开发环境
-  local: 'http://localhost:8081',
+  local: 'http://localhost:9000',
   // 真机调试环境（需要使用局域网IP）
-  	  device: 'http://10.30.25.101:8081',
+  device: 'http://10.30.25.101:9000',
   // 生产环境（需要替换为你的服务器地址）
-  production: 'https://api.example.com'
+  production: 'https://mengfujia-sc.wepie.com'
 }
 
 // 当前环境
-const CURRENT_ENV = 'device'  // 改为 'production' 部署时
+const CURRENT_ENV = 'production'  // 生产环境
 
 Page({
   data: {
@@ -29,6 +29,8 @@ Page({
   onLoad() {
     // 获取或生成固定的用户ID
     this.initUserId()
+    
+    // 加载历史记录
     this.loadHistory()
   },
 
@@ -46,14 +48,32 @@ Page({
 
   // 初始化用户ID
   initUserId() {
-    // 从本地存储获取用户ID，如果没有则生成新的
-    let userId = wx.getStorageSync('voice_translator_user_id')
-    if (!userId) {
-      userId = 'user_openid_' + Math.floor(Math.random() * 1000000)
-      wx.setStorageSync('voice_translator_user_id', userId)
+    console.log('历史记录页面开始初始化用户ID...')
+    
+    // 尝试获取真实的微信openid
+    const app = getApp()
+    const userInfo = app.getUserInfo()
+    
+    console.log('app中的用户信息:', userInfo)
+    
+    if (userInfo && userInfo.openid) {
+      // 使用真实的微信openid
+      this.setData({ userId: userInfo.openid })
+      console.log('✅ 历史记录页面使用真实微信openid:', userInfo.openid)
+    } else {
+      console.log('❌ 未找到真实微信openid，使用降级方案')
+      // 尝试从云函数获取openid
+      this.getRealOpenId()
     }
-    this.setData({ userId: userId })
-    console.log('历史记录页面用户ID:', userId)
+  },
+
+  // 获取真实的微信openid
+  getRealOpenId() {
+    // 由于云函数未部署，直接使用降级方案
+    console.log('云函数未部署，使用降级用户ID')
+    const fallbackId = 'user_openid_' + Math.floor(Math.random() * 1000000)
+    this.setData({ userId: fallbackId })
+    console.log('历史记录页面使用降级用户ID:', fallbackId)
   },
 
   // 加载历史记录

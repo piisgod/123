@@ -16,7 +16,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // 请求结构体
@@ -1245,11 +1244,58 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 
 		json.NewEncoder(w).Encode(Response{Success: true, Data: stats})
 
+	case "get_config":
+		// 获取系统配置
+		configKey := request.Text // 使用Text字段作为配置键
+		if configKey == "" {
+			// 返回所有配置
+			configs := make(map[string]string)
+			configKeys := []string{"user_record_limit", "auto_cleanup", "max_audio_size", "supported_languages"}
+
+			for _, key := range configKeys {
+				if value, err := getSystemConfig(key); err == nil {
+					configs[key] = value
+				}
+			}
+
+			json.NewEncoder(w).Encode(Response{Success: true, Data: configs})
+		} else {
+			// 返回指定配置
+			value, err := getSystemConfig(configKey)
+			if err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				json.NewEncoder(w).Encode(Response{Success: false, Error: "获取配置失败: " + err.Error()})
+				return
+			}
+
+			json.NewEncoder(w).Encode(Response{Success: true, Data: map[string]string{configKey: value}})
+		}
+
+	case "set_config":
+		// 设置系统配置
+		configKey := request.Text             // 使用Text字段作为配置键
+		configValue := request.TargetLanguage // 使用TargetLanguage字段作为配置值
+
+		if configKey == "" || configValue == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "缺少配置键或值"})
+			return
+		}
+
+		err := setSystemConfig(configKey, configValue, "用户设置")
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Success: false, Error: "设置配置失败: " + err.Error()})
+			return
+		}
+
+		json.NewEncoder(w).Encode(Response{Success: true, Data: "配置设置成功"})
+
 	case "cleanup_records":
 		// 清理旧记录
 		keepCount := request.PageSize
 		if keepCount <= 0 {
-			keepCount = 1000 // 默认保留1000条
+			keepCount = 10 // 默认每个用户保留10条
 		}
 
 		err := cleanupOldRecords(keepCount)
@@ -1786,8 +1832,33 @@ func handleAudioFile(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, filePath)
 }
 
+// 设置默认系统配置
+func setDefaultSystemConfigs() {
+	// 设置用户记录限制配置
+	configs := map[string]string{
+		"user_record_limit":   "10",
+		"auto_cleanup":        "true",
+		"max_audio_size":      "10485760", // 10MB
+		"supported_languages": "zh,en,ja,ko",
+	}
+
+	for key, value := range configs {
+		// 检查配置是否已存在
+		existingValue, err := getSystemConfig(key)
+		if err != nil || existingValue == "" {
+			// 配置不存在，设置默认值
+			err = setSystemConfig(key, value, "系统默认配置")
+			if err != nil {
+				log.Printf("设置系统配置 %s 失败: %v", key, err)
+			} else {
+				log.Printf("设置系统配置 %s = %s", key, value)
+			}
+		}
+	}
+}
+
 func main() {
-	// 加载.env文件
+	// 加载环境变量
 	loadEnvFile()
 
 	// 初始化数据库
@@ -1796,20 +1867,21 @@ func main() {
 	}
 	defer closeDatabase()
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8081"
-	}
+	// 设置默认系统配置
+	setDefaultSystemConfigs()
 
-	// http.HandleFunc("/asr/stream", handleASRStream)
-	http.Handle("/metrics", promhttp.Handler())
+	// 获取服务器端口
+	port := getEnv("SERVER_PORT", "8081")
 
-	http.HandleFunc("/asr", handleASR) // 添加ASR路由
+	// 设置HTTP路由
+	http.HandleFunc("/asr", handleASR)
 	http.HandleFunc("/tts", handleTTSStream)
 	http.HandleFunc("/audio/", handleAudioFile)
 	http.HandleFunc("/ws/asr", handleStreamingASR)
 	http.HandleFunc("/", handleRequest)
-	http.HandleFunc("/multi", handleMultiUserRequest) // 多用户支持的路由
+	http.HandleFunc("/multi", handleMultiUserRequest) // Multi-user support route
+
+	log.Printf("语音翻译服务启动在端口 %s", port)
 	log.Fatal(http.ListenAndServe(":"+port, nil))
 }
 

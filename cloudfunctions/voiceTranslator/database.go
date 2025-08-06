@@ -6,7 +6,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+
+	"strconv"
 
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/mattn/go-sqlite3"
@@ -96,6 +99,12 @@ func initMySQLDatabase() error {
 		return fmt.Errorf("连接MySQL数据库失败: %v", err)
 	}
 
+	// 配置连接池以支持并发
+	db.SetMaxOpenConns(50)                  // 最大连接数
+	db.SetMaxIdleConns(20)                  // 最大空闲连接数
+	db.SetConnMaxLifetime(time.Hour)        // 连接最大生命周期
+	db.SetConnMaxIdleTime(time.Minute * 30) // 空闲连接最大生命周期
+
 	// 测试连接
 	if err := db.Ping(); err != nil {
 		return fmt.Errorf("MySQL数据库连接测试失败: %v", err)
@@ -106,7 +115,7 @@ func initMySQLDatabase() error {
 		return fmt.Errorf("创建MySQL表失败: %v", err)
 	}
 
-	log.Printf("MySQL数据库初始化成功: %s:%s/%s", host, port, database)
+	log.Printf("MySQL数据库初始化成功: %s:%s/%s (连接池已配置)", host, port, database)
 	return nil
 }
 
@@ -325,6 +334,26 @@ func saveTranslationRecordToDB(record TranslationRecord, userID string) error {
 		return fmt.Errorf("保存翻译记录失败: %v", err)
 	}
 
+	// 保存成功后，自动清理该用户的旧记录
+	// 从系统配置中获取用户记录限制
+	limitStr, err := getSystemConfig("user_record_limit")
+	if err != nil {
+		limitStr = "10" // 默认值
+	}
+
+	limit := 10 // 默认值
+	if limitStr != "" {
+		if parsedLimit, err := strconv.Atoi(limitStr); err == nil && parsedLimit > 0 {
+			limit = parsedLimit
+		}
+	}
+
+	err = cleanupUserOldRecords(userID, limit)
+	if err != nil {
+		log.Printf("清理用户 %s 的旧记录失败: %v", userID, err)
+		// 不返回错误，因为保存记录已经成功
+	}
+
 	return nil
 }
 
@@ -425,7 +454,7 @@ func toggleFavoriteRecordInDB(recordID, userID string, isFavorite bool) error {
 	if isFavorite {
 		// 添加到收藏
 		query := `INSERT INTO favorites (id, user_id, record_id, created_at) VALUES (?, ?, ?, ?)`
-		favoriteID := fmt.Sprintf("favorite_%s_%s", userID, recordID)
+		favoriteID := fmt.Sprintf("fav_%d", time.Now().UnixNano())
 		_, err := db.Exec(query, favoriteID, userID, recordID, time.Now())
 		if err != nil {
 			return fmt.Errorf("添加到收藏失败: %v", err)
@@ -471,11 +500,12 @@ func getFavoriteRecordsFromDB(userID string) ([]TranslationRecord, error) {
 	var records []TranslationRecord
 	for rows.Next() {
 		var record TranslationRecord
+		var userID string // 临时变量存储user_id
 		var createdAt, updatedAt string
 
 		err := rows.Scan(
 			&record.ID,
-			&record.SourceLanguage, // 临时使用这个字段存储user_id
+			&userID, // 正确存储user_id
 			&record.OriginalText,
 			&record.TranslatedText,
 			&record.SourceLanguage,
@@ -694,14 +724,22 @@ func getDatabaseStats() (map[string]interface{}, error) {
 	return stats, nil
 }
 
-// 清理旧记录（保留最近N条）
+// 清理旧记录（每个用户保留最近N条）
 func cleanupOldRecords(keepCount int) error {
+	// 如果keepCount为0或负数，使用默认值10
+	if keepCount <= 0 {
+		keepCount = 10
+	}
+
 	query := `
-	DELETE FROM translation_records 
-	WHERE id NOT IN (
-		SELECT id FROM translation_records 
-		ORDER BY created_at DESC 
-		LIMIT ?
+	DELETE tr FROM translation_records tr
+	WHERE tr.id NOT IN (
+		SELECT id FROM (
+			SELECT id FROM translation_records tr2
+			WHERE tr2.user_id = tr.user_id
+			ORDER BY tr2.created_at DESC 
+			LIMIT ?
+		) AS recent_records
 	)`
 
 	result, err := db.Exec(query, keepCount)
@@ -714,7 +752,79 @@ func cleanupOldRecords(keepCount int) error {
 		return fmt.Errorf("获取影响行数失败: %v", err)
 	}
 
-	log.Printf("清理了 %d 条旧记录", rowsAffected)
+	log.Printf("清理了 %d 条旧记录，每个用户保留最近 %d 条", rowsAffected, keepCount)
+	return nil
+}
+
+// 清理用户旧记录
+func cleanupUserOldRecords(userID string, keepCount int) error {
+	// 如果keepCount为0或负数，使用默认值10
+	if keepCount <= 0 {
+		keepCount = 10
+	}
+
+	// 首先获取该用户需要保留的记录ID列表
+	keepQuery := `
+	SELECT id FROM translation_records 
+	WHERE user_id = ? 
+	ORDER BY created_at DESC 
+	LIMIT ?`
+
+	rows, err := db.Query(keepQuery, userID, keepCount)
+	if err != nil {
+		return fmt.Errorf("查询用户 %s 的保留记录失败: %v", userID, err)
+	}
+	defer rows.Close()
+
+	var keepIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return fmt.Errorf("扫描保留记录ID失败: %v", err)
+		}
+		keepIDs = append(keepIDs, id)
+	}
+
+	if len(keepIDs) == 0 {
+		// 没有记录需要保留，删除该用户的所有记录
+		deleteQuery := `DELETE FROM translation_records WHERE user_id = ?`
+		result, err := db.Exec(deleteQuery, userID)
+		if err != nil {
+			return fmt.Errorf("删除用户 %s 的所有记录失败: %v", userID, err)
+		}
+		rowsAffected, _ := result.RowsAffected()
+		log.Printf("删除了用户 %s 的所有 %d 条记录", userID, rowsAffected)
+		return nil
+	}
+
+	// 构建IN子句的占位符
+	placeholders := make([]string, len(keepIDs))
+	args := make([]interface{}, len(keepIDs)+1)
+	args[0] = userID
+	for i, id := range keepIDs {
+		placeholders[i] = "?"
+		args[i+1] = id
+	}
+
+	// 删除该用户不在保留列表中的记录
+	deleteQuery := fmt.Sprintf(`
+	DELETE FROM translation_records 
+	WHERE user_id = ? AND id NOT IN (%s)`, strings.Join(placeholders, ","))
+
+	result, err := db.Exec(deleteQuery, args...)
+	if err != nil {
+		return fmt.Errorf("删除用户 %s 的旧记录失败: %v", userID, err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("获取影响行数失败: %v", err)
+	}
+
+	if rowsAffected > 0 {
+		log.Printf("清理了用户 %s 的 %d 条旧记录，保留最近 %d 条", userID, rowsAffected, len(keepIDs))
+	}
+
 	return nil
 }
 
@@ -764,8 +874,7 @@ func createMySQLTables() error {
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		UNIQUE KEY unique_user_record (user_id, record_id),
 		INDEX idx_user_id (user_id),
-		INDEX idx_record_id (record_id),
-		FOREIGN KEY (record_id) REFERENCES translation_records(id) ON DELETE CASCADE
+		INDEX idx_record_id (record_id)
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 
 	// 系统配置表

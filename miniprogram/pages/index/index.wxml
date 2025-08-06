@@ -17,8 +17,8 @@
     </view>
   </view>
 
-  <view class="title">云开发 QuickStart</view>
-  <view class="subtitle">多语言语音翻译助手</view>
+  <view class="title">语音翻译助手</view>
+  <view class="subtitle">多语言语音实时翻译</view>
   
   <!-- 功能卡片 -->
   <view class="feature-cards">
@@ -31,18 +31,6 @@
         <text class="feature-tag">ASR</text>
         <text class="feature-tag">翻译</text>
         <text class="feature-tag">TTS</text>
-      </view>
-    </view>
-    
-    <!-- 示例功能卡片 -->
-    <view class="feature-card" bindtap="navigateToExample">
-      <view class="card-icon">📝</view>
-      <view class="card-title">示例功能</view>
-      <view class="card-desc">查看云开发基础功能示例</view>
-      <view class="card-features">
-        <text class="feature-tag">数据库</text>
-        <text class="feature-tag">云函数</text>
-        <text class="feature-tag">存储</text>
       </view>
     </view>
   </view>
