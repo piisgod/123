@@ -620,12 +620,30 @@ func getSystemConfig(key string) (string, error) {
 
 // 设置系统配置
 func setSystemConfig(key, value, description string) error {
-	query := `INSERT OR REPLACE INTO system_configs (id, config_key, config_value, description, updated_at) 
-			  VALUES (?, ?, ?, ?, ?)`
+	dbType := getDatabaseType()
 	configID := fmt.Sprintf("config_%s", key)
-	_, err := db.Exec(query, configID, key, value, description, time.Now())
-	if err != nil {
-		return fmt.Errorf("设置系统配置失败: %v", err)
+	now := time.Now()
+
+	if dbType == DBTypeMySQL {
+		// MySQL使用ON DUPLICATE KEY UPDATE
+		query := `INSERT INTO system_configs (id, config_key, config_value, description, updated_at) 
+				  VALUES (?, ?, ?, ?, ?) 
+				  ON DUPLICATE KEY UPDATE 
+				  config_value = VALUES(config_value), 
+				  description = VALUES(description), 
+				  updated_at = VALUES(updated_at)`
+		_, err := db.Exec(query, configID, key, value, description, now)
+		if err != nil {
+			return fmt.Errorf("设置系统配置失败: %v", err)
+		}
+	} else {
+		// SQLite使用INSERT OR REPLACE
+		query := `INSERT OR REPLACE INTO system_configs (id, config_key, config_value, description, updated_at) 
+				  VALUES (?, ?, ?, ?, ?)`
+		_, err := db.Exec(query, configID, key, value, description, now)
+		if err != nil {
+			return fmt.Errorf("设置系统配置失败: %v", err)
+		}
 	}
 	return nil
 }
