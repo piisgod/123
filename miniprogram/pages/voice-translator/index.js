@@ -11,7 +11,7 @@ const GO_SERVICE_CONFIG = {
   // device: 'http://10.30.13.112:9000',
   device: 'http://10.30.25.101:8081',
   // 生产环境（需要替换为你的服务器地址）
-  production: 'https://mengfujia-sc.wepie.com'
+  production: 'http://47.98.246.168:9000'
 }
 
 // 当前环境
