@@ -33,6 +33,11 @@ exports.main = async (event, context) => {
         })
         
         // 检查文件内容类型
+        console.log('文件下载成功，开始处理文件内容...')
+        console.log('fileContent类型:', typeof fileRes.fileContent)
+        console.log('fileContent构造函数:', fileRes.fileContent.constructor.name)
+        console.log('fileContent长度:', fileRes.fileContent ? fileRes.fileContent.length : 'undefined')
+        
         if (!fileRes.fileContent) {
           throw new Error('文件内容为空')
         }
@@ -40,27 +45,44 @@ exports.main = async (event, context) => {
         // 确保fileContent是Buffer类型
         let fileBuffer
         if (Buffer.isBuffer(fileRes.fileContent)) {
+          console.log('fileContent是Buffer类型')
           fileBuffer = fileRes.fileContent
         } else if (fileRes.fileContent instanceof Uint8Array) {
+          console.log('fileContent是Uint8Array类型，转换为Buffer')
           fileBuffer = Buffer.from(fileRes.fileContent)
         } else if (typeof fileRes.fileContent === 'string') {
+          console.log('fileContent是string类型，按base64解码')
           fileBuffer = Buffer.from(fileRes.fileContent, 'base64')
         } else {
+          console.log('fileContent类型不支持:', typeof fileRes.fileContent)
           throw new Error('不支持的文件内容类型: ' + typeof fileRes.fileContent)
         }
         
+        console.log('转换后的fileBuffer类型:', typeof fileBuffer)
+        console.log('fileBuffer长度:', fileBuffer.length)
+        
         // 创建FormData对象
+        console.log('开始创建FormData...')
         const FormData = require('form-data')
         const form = new FormData()
-        form.append('audio', fileBuffer, {
-          filename: 'audio.mp3',
-          contentType: 'audio/mpeg'
-        })
+        
+        try {
+          form.append('audio', fileBuffer, {
+            filename: 'audio.mp3',
+            contentType: 'audio/mpeg'
+          })
+          console.log('音频文件添加到FormData成功')
+        } catch (error) {
+          console.error('添加音频文件到FormData失败:', error)
+          throw error
+        }
+        
         form.append('action', 'upload_and_translate')
         form.append('targetLanguage', data.targetLanguage)
         form.append('model', data.model)
         form.append('autoDetect', data.autoDetect)
         form.append('userId', data.userId)
+        console.log('所有字段添加到FormData成功')
         
         // 发送到后端
         response = await axios.post('https://mengfujia-sc.wepie.com/', form, {
