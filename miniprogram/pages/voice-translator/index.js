@@ -710,24 +710,32 @@ Page({
   autoPlayTranslation(text, audioUrl, audioData) {
     // console.log('自动播放翻译结果:', text)
     
-    if (audioData) {
-      // 使用base64音频数据
-      const audioSrc = `data:audio/mp3;base64,${audioData}`
-      this.data.audioContext.src = audioSrc
-    } else if (audioUrl) {
-      // 使用音频URL
-      this.data.audioContext.src = audioUrl
-    } else {
-      console.error('没有音频数据')
+    try {
+      if (audioData && typeof audioData === 'string') {
+        // 使用base64音频数据
+        const audioSrc = `data:audio/mp3;base64,${audioData}`
+        this.data.audioContext.src = audioSrc
+      } else if (audioUrl && typeof audioUrl === 'string') {
+        // 使用音频URL
+        this.data.audioContext.src = audioUrl
+      } else {
+        console.error('没有有效的音频数据或URL')
+        wx.showToast({
+          title: '没有音频数据',
+          icon: 'error'
+        })
+        return
+      }
+
+      // 开始播放
+      this.data.audioContext.play()
+    } catch (error) {
+      console.error('播放音频时出错:', error)
       wx.showToast({
-        title: '没有音频数据',
+        title: '播放失败',
         icon: 'error'
       })
-      return
     }
-
-    // 开始播放
-    this.data.audioContext.play()
   },
 
   // 手动播放翻译结果
