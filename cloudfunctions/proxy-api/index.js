@@ -20,9 +20,35 @@ exports.main = async (event, context) => {
         break
         
       case 'upload_and_translate':
-        // 处理文件上传和翻译
-        response = await axios.post('https://mengfujia-sc.wepie.com/', data, {
+        // 处理云存储文件ID和翻译
+        const cloud = require('wx-server-sdk')
+        cloud.init({
+          env: cloud.DYNAMIC_CURRENT_ENV
+        })
+        
+        // 从云存储下载文件
+        const fileID = data.fileID
+        const fileRes = await cloud.downloadFile({
+          fileID: fileID
+        })
+        
+        // 创建FormData对象
+        const FormData = require('form-data')
+        const form = new FormData()
+        form.append('audio', fileRes.fileContent, {
+          filename: 'audio.mp3',
+          contentType: 'audio/mpeg'
+        })
+        form.append('action', 'upload_and_translate')
+        form.append('targetLanguage', data.targetLanguage)
+        form.append('model', data.model)
+        form.append('autoDetect', data.autoDetect)
+        form.append('userId', data.userId)
+        
+        // 发送到后端
+        response = await axios.post('https://mengfujia-sc.wepie.com/', form, {
           headers: {
+            ...form.getHeaders(),
             'Content-Type': 'multipart/form-data'
           }
         })
