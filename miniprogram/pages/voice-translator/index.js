@@ -203,7 +203,7 @@ Page({
       const volume = this.calculateVolume(frameBuffer)
       
       // 检测是否有声音（降低阈值，更容易检测到声音）
-      if (volume > -35.0) {
+      if (volume > -30.0) {
         // console.log('检测到声音，音量:', volume.toFixed(2), 'dB')
         
         // 标记已检测到声音
@@ -434,7 +434,35 @@ Page({
 
   // 上传文件到后端
   uploadFileToBackend(filePath) {
-    // console.log('上传文件到后端:', filePath)
+    console.log('=== 开始上传音频文件 ===')
+    console.log('文件路径:', filePath)
+    console.log('目标URL:', this.data.goServiceUrl)
+    console.log('用户ID:', this.data.userId)
+    console.log('目标语言:', this.data.selectedLanguage)
+    console.log('模型:', this.data.models[this.data.selectedModel].value)
+    
+    // 先测试网络连接
+    wx.request({
+      url: this.data.goServiceUrl + '/ping',
+      method: 'GET',
+      timeout: 5000,
+      success: (pingRes) => {
+        console.log('✅ 网络连接测试成功:', pingRes)
+        this.doUploadFile(filePath)
+      },
+      fail: (pingErr) => {
+        console.error('❌ 网络连接测试失败:', pingErr)
+        wx.showToast({
+          title: '无法连接到服务器',
+          icon: 'error'
+        })
+      }
+    })
+  },
+
+  // 执行文件上传
+  doUploadFile(filePath) {
+    console.log('开始执行文件上传...')
     
     wx.uploadFile({
       url: this.data.goServiceUrl,  // 使用配置的端口
@@ -448,24 +476,54 @@ Page({
         userId: this.data.userId // 添加固定的用户ID
       },
               success: (res) => {
-          // console.log('上传成功:', res)
+        console.log('✅ 文件上传成功!')
+        console.log('响应状态码:', res.statusCode)
+        console.log('响应数据长度:', res.data ? res.data.length : 0)
+        console.log('响应数据前100字符:', res.data ? res.data.substring(0, 100) : '无数据')
+        
         try {
           const result = JSON.parse(res.data)
+          console.log('✅ JSON解析成功:', result)
           this.handleASRResult(result)
         } catch (err) {
-          console.error('解析结果失败:', err)
+          console.error('❌ JSON解析失败:', err)
+          console.error('原始响应数据:', res.data)
           wx.showToast({
-            title: '处理失败',
+            title: '服务器响应格式错误',
             icon: 'error'
           })
         }
       },
       fail: (err) => {
-        console.error('上传失败:', err)
-        wx.showToast({
-          title: '上传失败',
-          icon: 'error'
+        console.error('❌ 文件上传失败:', err)
+        console.error('错误详情:', {
+          errMsg: err.errMsg,
+          statusCode: err.statusCode,
+          header: err.header
         })
+        
+        // 根据错误类型给出具体提示
+        if (err.errMsg && err.errMsg.includes('timeout')) {
+          wx.showToast({
+            title: '上传超时',
+            icon: 'error'
+          })
+        } else if (err.statusCode === 404) {
+          wx.showToast({
+            title: '服务器接口不存在',
+            icon: 'error'
+          })
+        } else if (err.statusCode >= 500) {
+          wx.showToast({
+            title: '服务器内部错误',
+            icon: 'error'
+          })
+        } else {
+          wx.showToast({
+            title: '上传失败: ' + (err.errMsg || '未知错误'),
+            icon: 'error'
+          })
+        }
       },
       complete: () => {
         wx.hideLoading()
