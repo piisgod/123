@@ -647,26 +647,24 @@ Page({
     }
   },
 
-  // 调用Go服务
+  // 调用Go服务（通过云函数代理）
   callGoService(action, data) {
     return new Promise((resolve, reject) => {
-      wx.request({
-        url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
-        method: 'POST',
+      wx.cloud.callFunction({
+        name: 'proxy-api',
         data: {
-          action: action,  // 将action作为请求体的一部分
-          ...data,
-          // 使用固定的用户ID
-          openid: this.data.userId,
-          nickname: '用户' + this.data.userId.split('_').pop(),
-          avatar_url: 'https://example.com/default-avatar.jpg'
-        },
-        header: {
-          'content-type': 'application/json'
+          action: action,
+          data: {
+            ...data,
+            // 使用固定的用户ID
+            openid: this.data.userId,
+            nickname: '用户' + this.data.userId.split('_').pop(),
+            avatar_url: 'https://example.com/default-avatar.jpg'
+          }
         },
         success: (res) => {
-          // console.log(`${action} 成功:`, res.data)
-          resolve(res.data)
+          console.log(`${action} 成功:`, res.result)
+          resolve(res.result)
         },
         fail: (err) => {
           console.error(`${action} 失败:`, err)
@@ -871,21 +869,19 @@ Page({
   // 测试服务器连接
   testServerConnection() {
     console.log('=== 测试服务器连接 ===')
-    console.log('测试URL:', this.data.goServiceUrl + '/ping')
+    console.log('使用云函数代理')
     console.log('AppID:', 'wx65ad6eb4f92a423e')
     console.log('当前时间:', new Date().toISOString())
     
-    wx.request({
-      url: this.data.goServiceUrl + '/ping',
-      method: 'GET',
-      timeout: 10000,
-      header: {
-        'Content-Type': 'application/json'
+    // 使用云函数代理
+    wx.cloud.callFunction({
+      name: 'proxy-api',
+      data: {
+        action: 'ping'
       },
       success: (res) => {
         console.log('✅ 服务器连接测试成功:', res)
-        console.log('响应状态码:', res.statusCode)
-        console.log('响应数据:', res.data)
+        console.log('响应数据:', res.result)
         wx.showToast({
           title: '服务器连接正常',
           icon: 'success',
@@ -894,26 +890,12 @@ Page({
       },
       fail: (err) => {
         console.error('❌ 服务器连接测试失败:', err)
-        console.error('错误详情:', {
-          errMsg: err.errMsg,
-          statusCode: err.statusCode,
-          header: err.header
+        console.error('错误详情:', err)
+        wx.showToast({
+          title: '服务器连接失败: ' + (err.errMsg || '未知错误'),
+          icon: 'error',
+          duration: 3000
         })
-        
-        // 如果是域名问题，给出具体提示
-        if (err.errMsg && err.errMsg.includes('domain list')) {
-          wx.showToast({
-            title: '域名未配置，请检查微信后台设置',
-            icon: 'error',
-            duration: 4000
-          })
-        } else {
-          wx.showToast({
-            title: '服务器连接失败: ' + (err.errMsg || '未知错误'),
-            icon: 'error',
-            duration: 3000
-          })
-        }
       }
     })
   }
