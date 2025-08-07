@@ -68,28 +68,27 @@ Page({
 
     this.setData({ loading: true })
 
-    wx.request({
-      url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
-      method: 'POST',
+    // 使用云函数代理
+    wx.cloud.callFunction({
+      name: 'proxy-api',
       data: {
         action: 'get_favorites',
-        // 使用固定的用户ID
-        openid: this.data.userId,
-        nickname: '用户' + this.data.userId.split('_').pop(),
-        avatar_url: 'https://example.com/default-avatar.jpg'
-      },
-      header: {
-        'Content-Type': 'application/json'
+        data: {
+          // 使用固定的用户ID
+          openid: this.data.userId,
+          nickname: '用户' + this.data.userId.split('_').pop(),
+          avatar_url: 'https://example.com/default-avatar.jpg'
+        }
       },
       success: (res) => {
-        console.log('获取收藏记录成功', res.data)
+        console.log('获取收藏记录成功', res.result)
         
-        if (res.statusCode === 200 && res.data.success) {
-          const favorites = res.data.data.favorites || []
+        if (res.result && res.result.success) {
+          const favorites = res.result.data.favorites || []
           this.setData({ favorites })
         } else {
           wx.showToast({
-            title: res.data.error || '获取收藏记录失败',
+            title: res.result.error || '获取收藏记录失败',
             icon: 'error'
           })
         }
@@ -117,23 +116,22 @@ Page({
       content: '确定要从收藏中移除这条记录吗？',
       success: (res) => {
         if (res.confirm) {
-          wx.request({
-            url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
-            method: 'POST',
+          // 使用云函数代理
+          wx.cloud.callFunction({
+            name: 'proxy-api',
             data: {
               action: 'toggle_favorite',
-              recordId: recordId,
-              isFavorite: false,  // 取消收藏
-              // 使用固定的用户ID
-              openid: this.data.userId,
-              nickname: '用户' + this.data.userId.split('_').pop(),
-              avatar_url: 'https://example.com/default-avatar.jpg'
-            },
-            header: {
-              'Content-Type': 'application/json'
+              data: {
+                recordId: recordId,
+                isFavorite: false,  // 取消收藏
+                // 使用固定的用户ID
+                openid: this.data.userId,
+                nickname: '用户' + this.data.userId.split('_').pop(),
+                avatar_url: 'https://example.com/default-avatar.jpg'
+              }
             },
             success: (res) => {
-              if (res.statusCode === 200 && res.data.success) {
+              if (res.result && res.result.success) {
                 // 从本地数据中移除
                 const favorites = [...this.data.favorites]
                 favorites.splice(recordIndex, 1)
@@ -145,7 +143,7 @@ Page({
                 })
               } else {
                 wx.showToast({
-                  title: res.data.error || '移除失败',
+                  title: res.result.error || '移除失败',
                   icon: 'error'
                 })
               }

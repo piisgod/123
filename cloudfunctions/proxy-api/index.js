@@ -42,6 +42,34 @@ exports.main = async (event, context) => {
         })
         break
         
+      case 'get_history':
+        response = await axios.post('https://mengfujia-sc.wepie.com/multi', {
+          action: 'get_history',
+          ...data
+        })
+        break
+        
+      case 'delete_record':
+        response = await axios.post('https://mengfujia-sc.wepie.com/multi', {
+          action: 'delete_record',
+          ...data
+        })
+        break
+        
+      case 'toggle_favorite':
+        response = await axios.post('https://mengfujia-sc.wepie.com/multi', {
+          action: 'toggle_favorite',
+          ...data
+        })
+        break
+        
+      case 'get_favorites':
+        response = await axios.post('https://mengfujia-sc.wepie.com/multi', {
+          action: 'get_favorites',
+          ...data
+        })
+        break
+        
       default:
         throw new Error('不支持的操作类型')
     }

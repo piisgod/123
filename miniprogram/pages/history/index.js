@@ -84,27 +84,26 @@ Page({
 
     this.setData({ loading: true })
 
-    wx.request({
-      url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
-      method: 'POST',
+    // 使用云函数代理
+    wx.cloud.callFunction({
+      name: 'proxy-api',
       data: {
         action: 'get_history',
-        page: this.data.page,
-        pageSize: this.data.pageSize,
-        // 使用固定的用户ID
-        openid: this.data.userId,
-        nickname: '用户' + this.data.userId.split('_').pop(),
-        avatar_url: 'https://example.com/default-avatar.jpg'
-      },
-      header: {
-        'Content-Type': 'application/json'
+        data: {
+          page: this.data.page,
+          pageSize: this.data.pageSize,
+          // 使用固定的用户ID
+          openid: this.data.userId,
+          nickname: '用户' + this.data.userId.split('_').pop(),
+          avatar_url: 'https://example.com/default-avatar.jpg'
+        }
       },
       success: (res) => {
-        console.log('获取历史记录成功', res.data)
+        console.log('获取历史记录成功', res.result)
         
-        if (res.statusCode === 200 && res.data.success) {
-          const newRecords = res.data.data.records || []
-          const total = res.data.data.total || 0
+        if (res.result && res.result.success) {
+          const newRecords = res.result.data.records || []
+          const total = res.result.data.total || 0
           
           this.setData({
             records: [...this.data.records, ...newRecords],
@@ -113,7 +112,7 @@ Page({
           })
         } else {
           wx.showToast({
-            title: res.data.error || '获取历史记录失败',
+            title: res.result.error || '获取历史记录失败',
             icon: 'error'
           })
         }
@@ -177,24 +176,23 @@ Page({
       newFavorite: isFavorite
     })
     
-    wx.request({
-      url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
-      method: 'POST',
+    // 使用云函数代理
+    wx.cloud.callFunction({
+      name: 'proxy-api',
       data: {
         action: 'toggle_favorite',
-        recordId: recordId,
-        isFavorite: isFavorite,
-        // 使用固定的用户ID
-        openid: this.data.userId,
-        nickname: '用户' + this.data.userId.split('_').pop(),
-        avatar_url: 'https://example.com/default-avatar.jpg'
-      },
-      header: {
-        'Content-Type': 'application/json'
+        data: {
+          recordId: recordId,
+          isFavorite: isFavorite,
+          // 使用固定的用户ID
+          openid: this.data.userId,
+          nickname: '用户' + this.data.userId.split('_').pop(),
+          avatar_url: 'https://example.com/default-avatar.jpg'
+        }
       },
       success: (res) => {
-        console.log('收藏切换响应:', res.data)
-        if (res.statusCode === 200 && res.data.success) {
+        console.log('收藏切换响应:', res.result)
+        if (res.result && res.result.success) {
           // 更新本地数据
           const records = [...this.data.records]
           records[recordIndex].isFavorite = isFavorite // 使用正确的字段名
@@ -215,9 +213,9 @@ Page({
             icon: 'success'
           })
         } else {
-          console.error('收藏切换失败:', res.data)
+          console.error('收藏切换失败:', res.result)
           wx.showToast({
-            title: res.data.error || '操作失败',
+            title: res.result.error || '操作失败',
             icon: 'error'
           })
         }
@@ -234,22 +232,21 @@ Page({
 
   // 执行删除操作
   performDelete(recordId, recordIndex) {
-    wx.request({
-      url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
-      method: 'POST',
+    // 使用云函数代理
+    wx.cloud.callFunction({
+      name: 'proxy-api',
       data: {
         action: 'delete_record',
-        recordId: recordId,
-        // 使用固定的用户ID
-        openid: this.data.userId,
-        nickname: '用户' + this.data.userId.split('_').pop(),
-        avatar_url: 'https://example.com/default-avatar.jpg'
-      },
-      header: {
-        'Content-Type': 'application/json'
+        data: {
+          recordId: recordId,
+          // 使用固定的用户ID
+          openid: this.data.userId,
+          nickname: '用户' + this.data.userId.split('_').pop(),
+          avatar_url: 'https://example.com/default-avatar.jpg'
+        }
       },
       success: (res) => {
-        if (res.statusCode === 200 && res.data.success) {
+        if (res.result && res.result.success) {
           // 从本地数据中移除
           const records = [...this.data.records]
           records.splice(recordIndex, 1)
@@ -261,7 +258,7 @@ Page({
           })
         } else {
           wx.showToast({
-            title: res.data.error || '删除失败',
+            title: res.result.error || '删除失败',
             icon: 'error'
           })
         }
