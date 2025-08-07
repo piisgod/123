@@ -68,6 +68,10 @@ Page({
   },
 
   onLoad() {
+    console.log('=== 页面加载 ===')
+    console.log('当前环境:', CURRENT_ENV)
+    console.log('服务器地址:', this.data.goServiceUrl)
+    
     // 初始化用户ID
     this.initUserId()
     
@@ -76,6 +80,9 @@ Page({
     
     // 预加载常用翻译
     this.preloadCommonTranslations()
+    
+    // 页面加载时测试连接
+    this.testServerConnection()
   },
 
   onUnload() {
@@ -437,6 +444,7 @@ Page({
     console.log('=== 开始上传音频文件 ===')
     console.log('文件路径:', filePath)
     console.log('目标URL:', this.data.goServiceUrl)
+    console.log('完整ping URL:', this.data.goServiceUrl + '/ping')
     console.log('用户ID:', this.data.userId)
     console.log('目标语言:', this.data.selectedLanguage)
     console.log('模型:', this.data.models[this.data.selectedModel].value)
@@ -445,16 +453,24 @@ Page({
     wx.request({
       url: this.data.goServiceUrl + '/ping',
       method: 'GET',
-      timeout: 5000,
+      timeout: 10000, // 增加超时时间
       success: (pingRes) => {
         console.log('✅ 网络连接测试成功:', pingRes)
+        console.log('响应状态码:', pingRes.statusCode)
+        console.log('响应数据:', pingRes.data)
         this.doUploadFile(filePath)
       },
       fail: (pingErr) => {
         console.error('❌ 网络连接测试失败:', pingErr)
+        console.error('错误详情:', {
+          errMsg: pingErr.errMsg,
+          statusCode: pingErr.statusCode,
+          header: pingErr.header
+        })
         wx.showToast({
-          title: '无法连接到服务器',
-          icon: 'error'
+          title: '无法连接到服务器: ' + (pingErr.errMsg || '未知错误'),
+          icon: 'error',
+          duration: 3000
         })
       }
     })
@@ -849,6 +865,39 @@ Page({
   goToHistory() {
     wx.navigateTo({
       url: '/pages/history/index'
+    })
+  },
+
+  // 测试服务器连接
+  testServerConnection() {
+    console.log('=== 测试服务器连接 ===')
+    console.log('测试URL:', this.data.goServiceUrl + '/ping')
+    
+    wx.request({
+      url: this.data.goServiceUrl + '/ping',
+      method: 'GET',
+      timeout: 10000,
+      success: (res) => {
+        console.log('✅ 服务器连接测试成功:', res)
+        wx.showToast({
+          title: '服务器连接正常',
+          icon: 'success',
+          duration: 2000
+        })
+      },
+      fail: (err) => {
+        console.error('❌ 服务器连接测试失败:', err)
+        console.error('错误详情:', {
+          errMsg: err.errMsg,
+          statusCode: err.statusCode,
+          header: err.header
+        })
+        wx.showToast({
+          title: '服务器连接失败: ' + (err.errMsg || '未知错误'),
+          icon: 'error',
+          duration: 3000
+        })
+      }
     })
   }
 }) 
