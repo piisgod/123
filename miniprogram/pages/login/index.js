@@ -24,14 +24,24 @@ Page({
   checkLoginStatus() {
     const userInfo = wx.getStorageSync('userInfo')
     if (userInfo) {
-      this.setData({
-        userInfo: userInfo,
-        hasUserInfo: true
-      })
-      // 如果已登录，延迟跳转到主页
-      setTimeout(() => {
-        this.navigateToMain()
-      }, 1000)
+      // 检查是否是游客模式（临时用户）
+      if (userInfo.openid && userInfo.openid.startsWith('user_openid_')) {
+        console.log('检测到游客模式，显示重新登录选项')
+        this.setData({
+          isGuestMode: true,
+          userInfo: userInfo,
+          hasUserInfo: true
+        })
+      } else {
+        this.setData({
+          userInfo: userInfo,
+          hasUserInfo: true
+        })
+        // 如果已登录，延迟跳转到主页
+        setTimeout(() => {
+          this.navigateToMain()
+        }, 1000)
+      }
     }
   },
 

@@ -32,10 +32,27 @@ exports.main = async (event, context) => {
           fileID: fileID
         })
         
+        // 检查文件内容类型
+        if (!fileRes.fileContent) {
+          throw new Error('文件内容为空')
+        }
+        
+        // 确保fileContent是Buffer类型
+        let fileBuffer
+        if (Buffer.isBuffer(fileRes.fileContent)) {
+          fileBuffer = fileRes.fileContent
+        } else if (fileRes.fileContent instanceof Uint8Array) {
+          fileBuffer = Buffer.from(fileRes.fileContent)
+        } else if (typeof fileRes.fileContent === 'string') {
+          fileBuffer = Buffer.from(fileRes.fileContent, 'base64')
+        } else {
+          throw new Error('不支持的文件内容类型: ' + typeof fileRes.fileContent)
+        }
+        
         // 创建FormData对象
         const FormData = require('form-data')
         const form = new FormData()
-        form.append('audio', fileRes.fileContent, {
+        form.append('audio', fileBuffer, {
           filename: 'audio.mp3',
           contentType: 'audio/mpeg'
         })
