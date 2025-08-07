@@ -11,7 +11,7 @@ const GO_SERVICE_CONFIG = {
   // device: 'http://10.30.13.112:9000',
   device: 'http://10.30.25.101:8081',
   // 生产环境（需要替换为你的服务器地址）
-  production: 'https://mengfujia-sc.wepie.com'
+  production: 'http://mengfujia-sc.wepie.com'
 }
 
 // 当前环境
@@ -420,7 +420,7 @@ Page({
 
   // 处理录音文件
   processAudio(tempFilePath) {
-    // console.log('处理录音文件:', tempFilePath)
+    console.log('处理录音文件:', tempFilePath)
     
     this.setData({ isProcessing: true })
     
@@ -428,8 +428,8 @@ Page({
       title: '正在识别...'
     })
 
-    // 上传文件到后端
-    this.uploadFileToBackend(tempFilePath)
+    // 使用新的API调用方式
+    this.performASR(tempFilePath)
   },
 
   // 上传文件到后端
@@ -634,13 +634,10 @@ Page({
   // 调用Go服务
   callGoService(action, data) {
     return new Promise((resolve, reject) => {
-      // 对于ASR，使用单独的端点
-      const endpoint = action === 'asr' ? '/asr' : '/multi'
-      
       wx.request({
-        url: this.data.goServiceUrl + endpoint,
+        url: this.data.goServiceUrl + '/multi',  // 改为多用户API端点
         method: 'POST',
-        data: action === 'asr' ? data : {
+        data: {
           action: action,  // 将action作为请求体的一部分
           ...data,
           // 使用固定的用户ID
@@ -664,25 +661,12 @@ Page({
   },
 
   // 执行ASR识别
-  async performASR(audioUrl) {
+  async performASR(audioPath) {
     try {
-      const result = await this.callGoService('asr', {
-        audioUrl: audioUrl,
-        targetLanguage: this.data.selectedLanguage
-      })
+      console.log('开始ASR识别，音频路径:', audioPath)
       
-      if (result.success && result.data && result.data.text) {
-        this.setData({
-          originalText: result.data.text
-        })
-        
-        // console.log('ASR识别结果:', result.data.text)
-        
-        // 自动开始翻译
-        this.translateText(result.data.text)
-      } else {
-        throw new Error(result.error || 'ASR识别失败')
-      }
+      // 使用文件上传方式，因为小程序无法直接访问本地文件URL
+      this.uploadFileToBackend(audioPath)
     } catch (err) {
       console.error('ASR识别失败:', err)
       wx.showToast({
