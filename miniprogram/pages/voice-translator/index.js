@@ -293,30 +293,40 @@ Page({
   },
 
   // 计算音频音量
-  calculateVolume(audioData) {
-    if (!audioData || audioData.byteLength === 0) {
+  calculateVolume(frameBuffer) {
+    // 检查frameBuffer是否为ArrayBuffer类型
+    if (!frameBuffer || !(frameBuffer instanceof ArrayBuffer)) {
       return -100.0
     }
     
-    const samples = new Int16Array(audioData)
-    let sum = 0
-    
-    for (let i = 0; i < samples.length; i++) {
-      sum += samples[i] * samples[i]
-    }
-    
-    if (samples.length === 0) {
+    if (frameBuffer.byteLength === 0) {
       return -100.0
     }
     
-    const rms = Math.sqrt(sum / samples.length)
-    
-    if (rms === 0) {
+    try {
+      const samples = new Int16Array(frameBuffer)
+      let sum = 0
+      
+      for (let i = 0; i < samples.length; i++) {
+        sum += samples[i] * samples[i]
+      }
+      
+      if (samples.length === 0) {
+        return -100.0
+      }
+      
+      const rms = Math.sqrt(sum / samples.length)
+      
+      if (rms === 0) {
+        return -100.0
+      }
+      
+      const db = 20 * Math.log10(rms / 32767.0)
+      return db
+    } catch (error) {
+      console.error('计算音量时出错:', error)
       return -100.0
     }
-    
-    const db = 20 * Math.log10(rms / 32767.0)
-    return db
   },
 
   // 开始录音
