@@ -596,21 +596,9 @@ func performTTSWithWebSocket(text, voice, apiKey string) (string, error) {
 	audioFilesMutex.Unlock()
 
 	// 返回HTTP URL
-	domain := getEnv("DOMAIN", "localhost")
-	protocol := "https"
-	if getEnv("HTTPS_ENABLED", "false") != "true" {
-		protocol = "http"
-	}
-
-	// 生产环境使用域名（Nginx反代），本地开发使用端口
-	if domain != "localhost" {
-		audioURL := fmt.Sprintf("%s://%s/audio/%s", protocol, domain, fileName)
-		return audioURL, nil
-	} else {
-		port := getEnv("SERVER_PORT", "8081")
-		audioURL := fmt.Sprintf("%s://%s:%s/audio/%s", protocol, domain, port, fileName)
-		return audioURL, nil
-	}
+	audioURL := fmt.Sprintf("https://mengfujia-sc.wepie.com/audio/%s", fileName)
+	// audioURL := fmt.Sprintf("http://localhost:8081/audio/%s", fileName)
+	return audioURL, nil
 }
 
 // 连接TTS WebSocket
