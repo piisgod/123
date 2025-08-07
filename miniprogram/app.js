@@ -15,10 +15,27 @@ App({
     if (!wx.cloud) {
       console.error("请使用 2.2.3 或以上的基础库以使用云能力");
     } else {
-      wx.cloud.init({
-        env: this.globalData.env,
-        traceUser: true,
-      });
+      try {
+        wx.cloud.init({
+          env: this.globalData.env,
+          traceUser: true,
+        });
+        console.log('云开发初始化成功')
+      } catch (error) {
+        console.error('云开发初始化失败:', error)
+        // 尝试重新初始化
+        setTimeout(() => {
+          try {
+            wx.cloud.init({
+              env: this.globalData.env,
+              traceUser: true,
+            });
+            console.log('云开发重新初始化成功')
+          } catch (retryError) {
+            console.error('云开发重新初始化失败:', retryError)
+          }
+        }, 1000)
+      }
     }
     
     // 检查登录状态
