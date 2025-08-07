@@ -20,46 +20,24 @@ exports.main = async (event, context) => {
         break
         
       case 'upload_and_translate':
-        // 处理云存储文件ID和翻译
-        const cloud = require('wx-server-sdk')
-        cloud.init({
-          env: cloud.DYNAMIC_CURRENT_ENV
-        })
+        // 处理Base64音频数据
+        console.log('开始处理音频数据...')
+        console.log('audioData类型:', typeof data.audioData)
+        console.log('audioData长度:', data.audioData ? data.audioData.length : 'undefined')
         
-        // 从云存储下载文件
-        const fileID = data.fileID
-        const fileRes = await cloud.downloadFile({
-          fileID: fileID
-        })
-        
-        // 检查文件内容类型
-        console.log('文件下载成功，开始处理文件内容...')
-        console.log('fileContent类型:', typeof fileRes.fileContent)
-        console.log('fileContent构造函数:', fileRes.fileContent.constructor.name)
-        console.log('fileContent长度:', fileRes.fileContent ? fileRes.fileContent.length : 'undefined')
-        
-        if (!fileRes.fileContent) {
-          throw new Error('文件内容为空')
+        if (!data.audioData || typeof data.audioData !== 'string') {
+          throw new Error('音频数据格式错误，需要Base64字符串')
         }
         
-        // 确保fileContent是Buffer类型
-        let fileBuffer
-        if (Buffer.isBuffer(fileRes.fileContent)) {
-          console.log('fileContent是Buffer类型')
-          fileBuffer = fileRes.fileContent
-        } else if (fileRes.fileContent instanceof Uint8Array) {
-          console.log('fileContent是Uint8Array类型，转换为Buffer')
-          fileBuffer = Buffer.from(fileRes.fileContent)
-        } else if (typeof fileRes.fileContent === 'string') {
-          console.log('fileContent是string类型，按base64解码')
-          fileBuffer = Buffer.from(fileRes.fileContent, 'base64')
-        } else {
-          console.log('fileContent类型不支持:', typeof fileRes.fileContent)
-          throw new Error('不支持的文件内容类型: ' + typeof fileRes.fileContent)
+        // 将Base64转换为Buffer
+        let audioBuffer
+        try {
+          audioBuffer = Buffer.from(data.audioData, 'base64')
+          console.log('Base64转换为Buffer成功，长度:', audioBuffer.length)
+        } catch (error) {
+          console.error('Base64转换失败:', error)
+          throw new Error('Base64数据格式错误')
         }
-        
-        console.log('转换后的fileBuffer类型:', typeof fileBuffer)
-        console.log('fileBuffer长度:', fileBuffer.length)
         
         // 创建FormData对象
         console.log('开始创建FormData...')
@@ -67,7 +45,7 @@ exports.main = async (event, context) => {
         const form = new FormData()
         
         try {
-          form.append('audio', fileBuffer, {
+          form.append('audio', audioBuffer, {
             filename: 'audio.mp3',
             contentType: 'audio/mpeg'
           })

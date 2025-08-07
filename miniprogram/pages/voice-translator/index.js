@@ -508,36 +508,70 @@ Page({
       success: (uploadRes) => {
         console.log('✅ 文件上传到云存储成功:', uploadRes)
         
-        // 调用云函数处理音频翻译
-        wx.cloud.callFunction({
-          name: 'proxy-api',
-          data: {
-            action: 'upload_and_translate',
-            data: {
-              fileID: uploadRes.fileID,
-              targetLanguage: this.data.selectedLanguage,
-              model: this.data.models[this.data.selectedModel].value,
-              autoDetect: this.data.autoDetect,
-              userId: this.data.userId
-            }
-          },
-          success: (res) => {
-            console.log('✅ 云函数调用成功:', res.result)
+        // 下载文件内容
+        wx.cloud.downloadFile({
+          fileID: uploadRes.fileID,
+          success: (downloadRes) => {
+            console.log('✅ 文件下载成功:', downloadRes.tempFilePath)
             
-            if (res.result && res.result.success) {
-              this.handleASRResult(res.result.data)
-            } else {
-              console.error('❌ 云函数返回错误:', res.result)
-              wx.showToast({
-                title: res.result.error || '处理失败',
-                icon: 'error'
-              })
-            }
+            // 读取文件内容
+            wx.getFileSystemManager().readFile({
+              filePath: downloadRes.tempFilePath,
+              success: (fileRes) => {
+                console.log('✅ 文件内容读取成功，数据长度:', fileRes.data.byteLength)
+                
+                // 将ArrayBuffer转换为Base64
+                const base64Data = this.arrayBufferToBase64(fileRes.data)
+                console.log('✅ 转换为Base64成功，长度:', base64Data.length)
+                
+                // 调用云函数处理音频翻译
+                wx.cloud.callFunction({
+                  name: 'proxy-api',
+                  data: {
+                    action: 'upload_and_translate',
+                    data: {
+                      audioData: base64Data, // 传递Base64编码的音频数据
+                      targetLanguage: this.data.selectedLanguage,
+                      model: this.data.models[this.data.selectedModel].value,
+                      autoDetect: this.data.autoDetect,
+                      userId: this.data.userId
+                    }
+                  },
+                  success: (res) => {
+                    console.log('✅ 云函数调用成功:', res.result)
+                    
+                    if (res.result && res.result.success) {
+                      this.handleASRResult(res.result.data)
+                    } else {
+                      console.error('❌ 云函数返回错误:', res.result)
+                      wx.showToast({
+                        title: res.result.error || '处理失败',
+                        icon: 'error'
+                      })
+                    }
+                  },
+                  fail: (err) => {
+                    console.error('❌ 云函数调用失败:', err)
+                    wx.showToast({
+                      title: '网络错误',
+                      icon: 'error'
+                    })
+                  }
+                })
+              },
+              fail: (fileErr) => {
+                console.error('❌ 文件内容读取失败:', fileErr)
+                wx.showToast({
+                  title: '文件读取失败',
+                  icon: 'error'
+                })
+              }
+            })
           },
-          fail: (err) => {
-            console.error('❌ 云函数调用失败:', err)
+          fail: (downloadErr) => {
+            console.error('❌ 文件下载失败:', downloadErr)
             wx.showToast({
-              title: '网络错误',
+              title: '文件下载失败',
               icon: 'error'
             })
           }
