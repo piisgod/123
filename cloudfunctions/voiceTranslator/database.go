@@ -425,7 +425,7 @@ func toggleFavoriteRecordInDB(recordID, userID string, isFavorite bool) error {
 	if isFavorite {
 		// 添加到收藏
 		query := `INSERT INTO favorites (id, user_id, record_id, created_at) VALUES (?, ?, ?, ?)`
-		favoriteID := fmt.Sprintf("favorite_%s_%s", userID, recordID)
+		favoriteID := fmt.Sprintf("fav_%d", time.Now().UnixNano())
 		_, err := db.Exec(query, favoriteID, userID, recordID, time.Now())
 		if err != nil {
 			return fmt.Errorf("添加到收藏失败: %v", err)
@@ -471,11 +471,12 @@ func getFavoriteRecordsFromDB(userID string) ([]TranslationRecord, error) {
 	var records []TranslationRecord
 	for rows.Next() {
 		var record TranslationRecord
+		var userID string // 临时变量存储user_id
 		var createdAt, updatedAt string
 
 		err := rows.Scan(
 			&record.ID,
-			&record.SourceLanguage, // 临时使用这个字段存储user_id
+			&userID, // 正确存储user_id
 			&record.OriginalText,
 			&record.TranslatedText,
 			&record.SourceLanguage,
@@ -764,8 +765,7 @@ func createMySQLTables() error {
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 		UNIQUE KEY unique_user_record (user_id, record_id),
 		INDEX idx_user_id (user_id),
-		INDEX idx_record_id (record_id),
-		FOREIGN KEY (record_id) REFERENCES translation_records(id) ON DELETE CASCADE
+		INDEX idx_record_id (record_id)
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 
 	// 系统配置表

@@ -597,7 +597,7 @@ func performTTSWithWebSocket(text, voice, apiKey string) (string, error) {
 	audioFilesMutex.Unlock()
 
 	// 返回HTTP URL
-	audioURL := fmt.Sprintf("http://10.30.25.101:8081/audio/%s", fileName)
+	audioURL := fmt.Sprintf("https://mengfujia-sc.wepie.com/audio/%s", fileName)
 	// audioURL := fmt.Sprintf("http://localhost:8081/audio/%s", fileName)
 	return audioURL, nil
 }
