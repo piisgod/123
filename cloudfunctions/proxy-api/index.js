@@ -16,12 +16,12 @@ exports.main = async (event, context) => {
     
     switch (action) {
       case 'ping':
-        response = await axios.get('http://47.98.246.168:9000/ping')
+        response = await axios.get('https://mengfujia-sc.wepie.com/ping')
         break
         
       case 'upload_and_translate':
         // 处理文件上传和翻译
-        response = await axios.post('http://47.98.246.168:9000/', data, {
+        response = await axios.post('https://mengfujia-sc.wepie.com/', data, {
           headers: {
             'Content-Type': 'multipart/form-data'
           }
@@ -29,14 +29,14 @@ exports.main = async (event, context) => {
         break
         
       case 'text_translate':
-        response = await axios.post('http://47.98.246.168:9000/multi', {
+        response = await axios.post('https://mengfujia-sc.wepie.com/multi', {
           action: 'text_translate',
           ...data
         })
         break
         
       case 'asr':
-        response = await axios.post('http://47.98.246.168:9000/multi', {
+        response = await axios.post('https://mengfujia-sc.wepie.com/multi', {
           action: 'asr',
           ...data
         })
