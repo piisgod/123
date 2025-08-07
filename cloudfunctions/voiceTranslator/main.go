@@ -1391,33 +1391,45 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	fmt.Printf("UserID: %s\n", userID)
 
 	// 获取上传的音频文件
-	file, _, err := r.FormFile("audio")
+	file, header, err := r.FormFile("audio")
 	if err != nil {
+		fmt.Printf("❌ 获取音频文件失败: %v\n", err)
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "获取音频文件失败"})
 		return
 	}
 	defer file.Close()
 
+	fmt.Printf("✅ 成功获取音频文件\n")
+	fmt.Printf("文件名: %s\n", header.Filename)
+	fmt.Printf("文件大小: %d bytes\n", header.Size)
+	fmt.Printf("Content-Type: %s\n", header.Header.Get("Content-Type"))
+
 	// 创建临时文件
 	tempDir := os.TempDir()
 	tempFile, err := os.CreateTemp(tempDir, "audio_*.wav")
 	if err != nil {
+		fmt.Printf("❌ 创建临时文件失败: %v\n", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "创建临时文件失败"})
 		return
 	}
 	defer os.Remove(tempFile.Name()) // 处理完成后删除临时文件
 
+	fmt.Printf("✅ 临时文件创建成功: %s\n", tempFile.Name())
+
 	// 复制文件内容到临时文件
-	_, err = io.Copy(tempFile, file)
+	copiedBytes, err := io.Copy(tempFile, file)
 	if err != nil {
+		fmt.Printf("❌ 复制文件内容失败: %v\n", err)
 		tempFile.Close()
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(Response{Success: false, Error: "保存音频文件失败"})
 		return
 	}
 	tempFile.Close()
+
+	fmt.Printf("✅ 文件复制成功，复制了 %d bytes\n", copiedBytes)
 
 	// 根据action处理请求
 	switch action {
@@ -1431,9 +1443,18 @@ func handleFileUpload(w http.ResponseWriter, r *http.Request) {
 
 // 处理音频翻译（多用户版本）
 func handleAudioTranslationMultiUser(w http.ResponseWriter, audioPath, targetLanguage, model string, autoDetect bool, userID string) {
+	fmt.Printf("=== 开始处理音频翻译 ===\n")
+	fmt.Printf("音频文件路径: %s\n", audioPath)
+	fmt.Printf("目标语言: %s\n", targetLanguage)
+	fmt.Printf("模型: %s\n", model)
+	fmt.Printf("自动检测: %v\n", autoDetect)
+	fmt.Printf("用户ID: %s\n", userID)
+
 	// 执行ASR
+	fmt.Printf("开始执行ASR...\n")
 	text, err := performASRFromFile(audioPath)
 	if err != nil {
+		fmt.Printf("❌ ASR执行失败: %v\n", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		// 检查是否是配额用完的错误
 		if strings.Contains(err.Error(), "API免费额度已用完") {
@@ -1443,6 +1464,8 @@ func handleAudioTranslationMultiUser(w http.ResponseWriter, audioPath, targetLan
 		}
 		return
 	}
+
+	fmt.Printf("✅ ASR执行成功，识别结果: '%s'\n", text)
 
 	// 检查ASR识别结果是否为空
 	if text == "" || strings.TrimSpace(text) == "" {
@@ -1717,6 +1740,25 @@ func getFavoriteRecords() ([]TranslationRecord, error) {
 }
 
 // 处理ASR请求
+// 处理ping请求，用于测试连接
+func handlePing(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+
+	response := Response{
+		Success: true,
+		Data: map[string]interface{}{
+			"message":   "pong",
+			"timestamp": time.Now().Unix(),
+			"server":    "voice-translator",
+		},
+	}
+
+	json.NewEncoder(w).Encode(response)
+}
+
 func handleASR(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
@@ -1903,6 +1945,7 @@ func main() {
 	port := getEnv("SERVER_PORT", "8081")
 
 	// 设置HTTP路由
+	http.HandleFunc("/ping", handlePing) // 添加ping接口用于连接测试
 	http.HandleFunc("/asr", handleASR)
 	http.HandleFunc("/tts", handleTTSStream)
 	http.HandleFunc("/audio/", handleAudioFile)
