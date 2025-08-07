@@ -405,11 +405,18 @@ const SmartVoiceRecognition = {
   // 计算音频数据的音量（dB）
   calculateVolume(frameBuffer) {
     // 检查frameBuffer是否为ArrayBuffer类型
-    if (!frameBuffer || !(frameBuffer instanceof ArrayBuffer)) {
+    if (!frameBuffer) {
+      console.log('frameBuffer为空')
+      return -100.0
+    }
+    
+    if (!(frameBuffer instanceof ArrayBuffer)) {
+      console.log('frameBuffer不是ArrayBuffer类型:', typeof frameBuffer, frameBuffer.constructor.name)
       return -100.0
     }
     
     if (frameBuffer.byteLength === 0) {
+      console.log('frameBuffer长度为0')
       return -100.0 // 静音
     }
     
@@ -439,6 +446,8 @@ const SmartVoiceRecognition = {
       return db
     } catch (error) {
       console.error('计算音量时出错:', error)
+      console.error('frameBuffer类型:', typeof frameBuffer)
+      console.error('frameBuffer构造函数:', frameBuffer.constructor.name)
       return -100.0
     }
   }

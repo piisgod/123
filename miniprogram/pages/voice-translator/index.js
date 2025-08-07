@@ -292,14 +292,56 @@ Page({
     })
   },
 
+  // 数据转换工具函数
+  arrayBufferToUint8Array(arrayBuffer) {
+    if (!arrayBuffer || !(arrayBuffer instanceof ArrayBuffer)) {
+      console.error('无效的ArrayBuffer数据')
+      return null
+    }
+    try {
+      return new Uint8Array(arrayBuffer)
+    } catch (error) {
+      console.error('ArrayBuffer转Uint8Array失败:', error)
+      return null
+    }
+  },
+
+  arrayBufferToBase64(arrayBuffer) {
+    if (!arrayBuffer || !(arrayBuffer instanceof ArrayBuffer)) {
+      console.error('无效的ArrayBuffer数据')
+      return null
+    }
+    try {
+      const uint8Array = this.arrayBufferToUint8Array(arrayBuffer)
+      if (!uint8Array) return null
+      
+      let binary = ''
+      const len = uint8Array.byteLength
+      for (let i = 0; i < len; i++) {
+        binary += String.fromCharCode(uint8Array[i])
+      }
+      return btoa(binary)
+    } catch (error) {
+      console.error('ArrayBuffer转Base64失败:', error)
+      return null
+    }
+  },
+
   // 计算音频音量
   calculateVolume(frameBuffer) {
     // 检查frameBuffer是否为ArrayBuffer类型
-    if (!frameBuffer || !(frameBuffer instanceof ArrayBuffer)) {
+    if (!frameBuffer) {
+      console.log('frameBuffer为空')
+      return -100.0
+    }
+    
+    if (!(frameBuffer instanceof ArrayBuffer)) {
+      console.log('frameBuffer不是ArrayBuffer类型:', typeof frameBuffer, frameBuffer.constructor.name)
       return -100.0
     }
     
     if (frameBuffer.byteLength === 0) {
+      console.log('frameBuffer长度为0')
       return -100.0
     }
     
@@ -325,6 +367,8 @@ Page({
       return db
     } catch (error) {
       console.error('计算音量时出错:', error)
+      console.error('frameBuffer类型:', typeof frameBuffer)
+      console.error('frameBuffer构造函数:', frameBuffer.constructor.name)
       return -100.0
     }
   },
