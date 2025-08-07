@@ -11,7 +11,7 @@ const GO_SERVICE_CONFIG = {
   // device: 'http://10.30.13.112:9000',
   device: 'http://10.30.25.101:8081',
   // 生产环境（需要替换为你的服务器地址）
-  production: 'http://47.98.246.168:9000'
+  production: 'https://mengfujia-sc.wepie.com'
 }
 
 // 当前环境
@@ -872,13 +872,20 @@ Page({
   testServerConnection() {
     console.log('=== 测试服务器连接 ===')
     console.log('测试URL:', this.data.goServiceUrl + '/ping')
+    console.log('AppID:', 'wx65ad6eb4f92a423e')
+    console.log('当前时间:', new Date().toISOString())
     
     wx.request({
       url: this.data.goServiceUrl + '/ping',
       method: 'GET',
       timeout: 10000,
+      header: {
+        'Content-Type': 'application/json'
+      },
       success: (res) => {
         console.log('✅ 服务器连接测试成功:', res)
+        console.log('响应状态码:', res.statusCode)
+        console.log('响应数据:', res.data)
         wx.showToast({
           title: '服务器连接正常',
           icon: 'success',
@@ -892,11 +899,21 @@ Page({
           statusCode: err.statusCode,
           header: err.header
         })
-        wx.showToast({
-          title: '服务器连接失败: ' + (err.errMsg || '未知错误'),
-          icon: 'error',
-          duration: 3000
-        })
+        
+        // 如果是域名问题，给出具体提示
+        if (err.errMsg && err.errMsg.includes('domain list')) {
+          wx.showToast({
+            title: '域名未配置，请检查微信后台设置',
+            icon: 'error',
+            duration: 4000
+          })
+        } else {
+          wx.showToast({
+            title: '服务器连接失败: ' + (err.errMsg || '未知错误'),
+            icon: 'error',
+            duration: 3000
+          })
+        }
       }
     })
   }
