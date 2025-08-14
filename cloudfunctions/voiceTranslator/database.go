@@ -304,6 +304,13 @@ func generateUserID() string {
 
 // 保存翻译记录到数据库（支持多用户）
 func saveTranslationRecordToDB(record TranslationRecord, userID string) error {
+	// 可选的模拟写库延迟，用于压测对比（单位：毫秒）
+	if delayStr := os.Getenv("DB_WRITE_DELAY_MS"); delayStr != "" {
+		if ms, err := strconv.Atoi(delayStr); err == nil && ms > 0 {
+			time.Sleep(time.Duration(ms) * time.Millisecond)
+		}
+	}
+
 	query := `
 	INSERT INTO translation_records (
 		id, user_id, original_text, translated_text, source_language, target_language,

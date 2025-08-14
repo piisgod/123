@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	"github.com/segmentio/kafka-go"
 )
 
 // 请求结构体
@@ -65,6 +67,100 @@ type TranslationRecord struct {
 	CreatedAt      time.Time `json:"createdAt"`
 	Type           string    `json:"type"`       // "voice" 或 "text"
 	IsFavorite     bool      `json:"isFavorite"` // 新增收藏字段
+}
+
+// ===== Kafka 持久化最小实现 =====
+type PersistMsg struct {
+	RecordID       string    `json:"recordId"`
+	UserID         string    `json:"userId"`
+	OriginalText   string    `json:"originalText"`
+	TranslatedText string    `json:"translatedText"`
+	SourceLanguage string    `json:"sourceLang"`
+	TargetLanguage string    `json:"targetLang"`
+	Model          string    `json:"model"`
+	AudioURL       string    `json:"audioUrl"`
+	CreatedAt      time.Time `json:"createdAt"`
+	IsFavorite     bool      `json:"isFavorite"`
+}
+
+var kafkaPersistWriter *kafka.Writer
+
+func initKafka() {
+	brokers := getEnv("KAFKA_BROKERS", "127.0.0.1:9092")
+	topic := getEnv("KAFKA_TOPIC_PERSIST", "voice.persist")
+	kafkaPersistWriter = &kafka.Writer{
+		Addr:         kafka.TCP(strings.Split(brokers, ",")...),
+		Topic:        topic,
+		Balancer:     &kafka.Hash{},
+		BatchTimeout: 5 * time.Millisecond,
+	}
+	log.Printf("Kafka 持久化生产者已初始化: brokers=%s topic=%s", brokers, topic)
+}
+
+func sendPersistAsync(ctx context.Context, msg PersistMsg) {
+	if kafkaPersistWriter == nil {
+		return
+	}
+	b, _ := json.Marshal(msg)
+	go func() {
+		err := kafkaPersistWriter.WriteMessages(ctx, kafka.Message{
+			Key:   []byte(msg.UserID),
+			Value: b,
+			Time:  time.Now(),
+		})
+		if err != nil {
+			log.Printf("kafka persist 写入失败: %v", err)
+		}
+	}()
+}
+
+// 启动持久化消费者（消费 voice.persist 并写入 DB）
+func startPersistConsumer(ctx context.Context) {
+	brokers := getEnv("KAFKA_BROKERS", "127.0.0.1:9092")
+	topic := getEnv("KAFKA_TOPIC_PERSIST", "voice.persist")
+	group := getEnv("KAFKA_GROUP_PERSIST", "persist-group")
+	r := kafka.NewReader(kafka.ReaderConfig{
+		Brokers:  strings.Split(brokers, ","),
+		GroupID:  group,
+		Topic:    topic,
+		MinBytes: 1e3,
+		MaxBytes: 10e6,
+	})
+	go func() {
+		defer r.Close()
+		for {
+			m, err := r.ReadMessage(ctx)
+			if err != nil {
+				log.Printf("persist consumer read err: %v", err)
+				time.Sleep(time.Second)
+				continue
+			}
+			var p PersistMsg
+			if err := json.Unmarshal(m.Value, &p); err != nil {
+				log.Printf("persist consumer unmarshal err: %v", err)
+				continue
+			}
+			// 写入 DB（沿用现有函数）
+			rec := TranslationRecord{
+				ID:             p.RecordID,
+				OriginalText:   p.OriginalText,
+				TranslatedText: p.TranslatedText,
+				SourceLanguage: p.SourceLanguage,
+				TargetLanguage: p.TargetLanguage,
+				Model:          p.Model,
+				AudioURL:       p.AudioURL,
+				CreatedAt:      p.CreatedAt,
+				Type:           "voice",
+				IsFavorite:     p.IsFavorite,
+			}
+			if err := saveTranslationRecordToDB(rec, p.UserID); err != nil {
+				log.Printf("persist save DB failed: %v", err)
+				// 简化处理：暂不DLQ
+				continue
+			}
+		}
+	}()
+	log.Printf("Kafka 持久化消费者已启动: brokers=%s topic=%s group=%s", brokers, topic, group)
 }
 
 // 历史记录列表响应
@@ -1521,12 +1617,19 @@ func handleAudioTranslationMultiUser(w http.ResponseWriter, audioPath, targetLan
 		userID = "default_user" // 如果没有用户ID，使用默认用户
 	}
 
-	err = saveTranslationRecordToDB(record, userID)
-	if err != nil {
-		fmt.Printf("保存记录失败: %v\n", err)
-	} else {
-		fmt.Printf("保存记录成功\n")
-	}
+	// 改为通过 Kafka 异步持久化，提升并发能力
+	sendPersistAsync(r.Context(), PersistMsg{
+		RecordID:       record.ID,
+		UserID:         userID,
+		OriginalText:   record.OriginalText,
+		TranslatedText: record.TranslatedText,
+		SourceLanguage: record.SourceLanguage,
+		TargetLanguage: record.TargetLanguage,
+		Model:          record.Model,
+		AudioURL:       record.AudioURL,
+		CreatedAt:      record.CreatedAt,
+		IsFavorite:     record.IsFavorite,
+	})
 
 	json.NewEncoder(w).Encode(Response{Success: true, Data: result})
 }
@@ -1704,7 +1807,20 @@ func generateRecordID() string {
 
 // 保存翻译记录
 func saveTranslationRecord(record TranslationRecord, userID string) error {
-	return saveTranslationRecordToDB(record, userID)
+	// 改为通过 Kafka 异步投递，由持久化消费者写库
+	sendPersistAsync(context.Background(), PersistMsg{
+		RecordID:       record.ID,
+		UserID:         userID,
+		OriginalText:   record.OriginalText,
+		TranslatedText: record.TranslatedText,
+		SourceLanguage: record.SourceLanguage,
+		TargetLanguage: record.TargetLanguage,
+		Model:          record.Model,
+		AudioURL:       record.AudioURL,
+		CreatedAt:      record.CreatedAt,
+		IsFavorite:     record.IsFavorite,
+	})
+	return nil
 }
 
 // 获取翻译历史记录
@@ -1926,6 +2042,10 @@ func main() {
 	}
 	defer closeDatabase()
 
+	// 初始化 Kafka（可选）并启动持久化消费者
+	initKafka()
+	startPersistConsumer(context.Background())
+
 	// 设置默认系统配置
 	setDefaultSystemConfigs()
 
@@ -1940,23 +2060,112 @@ func main() {
 	http.HandleFunc("/ws/asr", handleStreamingASR)
 	http.HandleFunc("/", handleRequest)
 	http.HandleFunc("/multi", handleMultiUserRequest) // Multi-user support route
+	// 压测对比接口：同步写DB vs Kafka异步
+	http.HandleFunc("/bench/persist-sync", handleBenchPersistSync)
+	http.HandleFunc("/bench/persist-async", handleBenchPersistAsync)
 
 	log.Printf("语音翻译服务启动在端口 %s", port)
 	log.Fatal(http.ListenAndServe(":"+port, nil))
 }
 
+// ====== 压测对比处理器 ======
+func handleBenchPersistSync(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	userID := r.URL.Query().Get("userId")
+	if userID == "" {
+		userID = "bench_user"
+	}
+
+	rec := TranslationRecord{
+		ID:             generateRecordID(),
+		OriginalText:   "hello",
+		TranslatedText: "你好",
+		SourceLanguage: "en",
+		TargetLanguage: "zh",
+		Model:          "bench",
+		AudioURL:       "https://example.com/a.mp3",
+		CreatedAt:      time.Now(),
+		Type:           "voice",
+	}
+
+	if err := saveTranslationRecordToDB(rec, userID); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(Response{Success: false, Error: err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(Response{Success: true, Data: map[string]any{"recordId": rec.ID}})
+}
+
+func handleBenchPersistAsync(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	userID := r.URL.Query().Get("userId")
+	if userID == "" {
+		userID = "bench_user"
+	}
+
+	rec := TranslationRecord{
+		ID:             generateRecordID(),
+		OriginalText:   "hello",
+		TranslatedText: "你好",
+		SourceLanguage: "en",
+		TargetLanguage: "zh",
+		Model:          "bench",
+		AudioURL:       "https://example.com/a.mp3",
+		CreatedAt:      time.Now(),
+		Type:           "voice",
+	}
+
+	sendPersistAsync(r.Context(), PersistMsg{
+		RecordID:       rec.ID,
+		UserID:         userID,
+		OriginalText:   rec.OriginalText,
+		TranslatedText: rec.TranslatedText,
+		SourceLanguage: rec.SourceLanguage,
+		TargetLanguage: rec.TargetLanguage,
+		Model:          rec.Model,
+		AudioURL:       rec.AudioURL,
+		CreatedAt:      rec.CreatedAt,
+		IsFavorite:     rec.IsFavorite,
+	})
+	_ = json.NewEncoder(w).Encode(Response{Success: true, Data: map[string]any{"recordId": rec.ID}})
+}
+
 // 设置生产环境默认配置
 func setProductionDefaults() {
-	// 强制设置MySQL配置（无论是否在生产环境）
-	os.Setenv("DB_TYPE", "mysql")
-	os.Setenv("MYSQL_HOST", "pc-bp13v2788pv3fa00d.rwlb.rds.aliyuncs.com")
-	os.Setenv("MYSQL_PORT", "3306")
-	os.Setenv("MYSQL_USER", "mengfujia")
-	os.Setenv("MYSQL_PASSWORD", "$#@daB&wpP^Mfk78")
-	os.Setenv("MYSQL_DATABASE", "mengfujia")
-	os.Setenv("SERVER_PORT", "9000")
-	os.Setenv("DOMAIN", "mengfujia-sc.wepie.com")
-	os.Setenv("HTTPS_ENABLED", "true")
+	// 仅在生产环境启用，避免本地开发被强制覆盖配置
+	env := getEnv("ENV", "dev")
+	if env != "production" {
+		return
+	}
+
+	// 在未显式设置的情况下设置默认值
+	if os.Getenv("DB_TYPE") == "" {
+		os.Setenv("DB_TYPE", "mysql")
+	}
+	if os.Getenv("MYSQL_HOST") == "" {
+		os.Setenv("MYSQL_HOST", "pc-bp13v2788pv3fa00d.rwlb.rds.aliyuncs.com")
+	}
+	if os.Getenv("MYSQL_PORT") == "" {
+		os.Setenv("MYSQL_PORT", "3306")
+	}
+	if os.Getenv("MYSQL_USER") == "" {
+		os.Setenv("MYSQL_USER", "mengfujia")
+	}
+	if os.Getenv("MYSQL_PASSWORD") == "" {
+		os.Setenv("MYSQL_PASSWORD", "$#@daB&wpP^Mfk78")
+	}
+	if os.Getenv("MYSQL_DATABASE") == "" {
+		os.Setenv("MYSQL_DATABASE", "mengfujia")
+	}
+	if os.Getenv("SERVER_PORT") == "" {
+		os.Setenv("SERVER_PORT", "9000")
+	}
+	if os.Getenv("DOMAIN") == "" {
+		os.Setenv("DOMAIN", "mengfujia-sc.wepie.com")
+	}
+	if os.Getenv("HTTPS_ENABLED") == "" {
+		os.Setenv("HTTPS_ENABLED", "true")
+	}
 }
 
 // 加载.env文件
